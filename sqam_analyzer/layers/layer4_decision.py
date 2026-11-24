@@ -19,7 +19,7 @@ CHECKS = [
 class Layer4DecisionValidator(Layer4SolutionValidator):
     """Layer 4 judged by LAYA instead of an LLM."""
 
-    def __init__(self, backend, threshold: float = 0.5, max_neighbours: int = 5):
+    def __init__(self, backend, threshold: float = 0.25, max_neighbours: int = 5):
         super().__init__(llm_client=None)
         self.backend = backend
         self.threshold = threshold
@@ -34,9 +34,12 @@ class Layer4DecisionValidator(Layer4SolutionValidator):
                                    layer3_output, temperature)
 
         defects = "; ".join(f"{d.attribute.value}: '{d.problematic_excerpt}'" for d in retained_defects)
+        neigh = " | ".join(srs_context.surrounding_requirements[: self.max_neighbours]) if srs_context.surrounding_requirements else "None"
+        gloss = " | ".join(f"{k}: {v}" for k, v in srs_context.glossary.items()) if srs_context.glossary else "None"
         state = (
             f"Domain: {srs_context.domain_summary}\n"
-            f"Nearby requirements: {' | '.join(srs_context.surrounding_requirements[: self.max_neighbours])}\n"
+            f"Glossary: {gloss}\n"
+            f"Nearby requirements: {neigh}\n"
             f"Original: {requirement.text}\n"
             f"Defects: {defects or 'none'}\n"
             f"Refined: {layer3_output.refined_text}"

@@ -2,12 +2,31 @@
 
 from __future__ import annotations
 
+import os
+from pathlib import Path
 import laya
 
 
+def resolve_laya_checkpoint(checkpoint: str | None = None) -> str:
+    """Resolves the checkpoint path for LAYA, prioritizing local snapshots to avoid unnecessary re-downloads."""
+    if checkpoint:
+        return checkpoint
+    if "LAYA_CHECKPOINT" in os.environ:
+        return os.environ["LAYA_CHECKPOINT"]
+
+    # Check default HF cache for an existing completed snapshot
+    hf_cache = Path.home() / ".cache" / "huggingface" / "hub" / "models--convaiinnovations--laya" / "snapshots"
+    if hf_cache.exists():
+        for snap in hf_cache.iterdir():
+            if snap.is_dir() and (snap / "model.safetensors").exists():
+                return str(snap)
+    return "convaiinnovations/laya"
+
+
 class LayaBackend:
-    def __init__(self, checkpoint: str = "convaiinnovations/laya"):
-        self.agent = laya.load(checkpoint)
+    def __init__(self, checkpoint: str | None = None):
+        target = resolve_laya_checkpoint(checkpoint)
+        self.agent = laya.load(target)
         self.calls = 0
         self.truncated_calls = 0
 

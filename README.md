@@ -308,6 +308,36 @@ sqam-requirement-analyzer/
 └── srs doc versions/             # 15 Versioned SRS Projects dataset
 ```
 
+
+---
+
+## 🔬 LLM vs LAYA Comparative Benchmarking
+
+The architecture supports evaluating decision layers (Layer 2 Defect Reasoner and Layer 4 Independent Auditor) under two distinct engines:
+1. **Pure LLM Pipeline (--judge llm):** Autoregressive LLM reasoning with domain context.
+2. **Hybrid LAYA Pipeline (--judge laya):** Non-autoregressive System 1 decision model (convaiinnovations/laya) computing calibrated probabilities P(true).
+
+### 1. Head-to-Head Comparison Script
+Run the automated paired comparison between LLM and LAYA across any benchmark:
+\\ash
+# Compare on sample benchmark (mock LLM + LAYA)
+python compare_llm_vs_laya.py --benchmark sample_benchmark.json --laya-threshold 0.25
+
+# Compare across the 15-project evaluation dataset
+python compare_llm_vs_laya.py --benchmark benchmark_15_projects.json --laya-threshold 0.25
+
+# Compare using live Gemini LLM
+python compare_llm_vs_laya.py --provider gemini --model gemini-2.5-flash --laya-threshold 0.25
+\This generates:
+* \llm_vs_laya_comparison.csv\ (itemized row-by-row metric comparison)
+* \llm_vs_laya_comparison_report.md\ (publication-grade Markdown dossier)
+
+### 2. Standalone Evaluator with LAYA Support
+Run benchmark evaluation under either decision engine:
+\\ash
+python evaluate_srs.py --judge laya --laya-threshold 0.25 --benchmark sample_benchmark.json
+python evaluate_srs.py --judge llm --benchmark sample_benchmark.json
+\
 ---
 
 ## 📄 License

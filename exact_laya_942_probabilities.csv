@@ -1,0 +1,126 @@
+pair_id,project_name,excerpt,p,status
+1_FROG-REQ-002,1_FROG,as well as,0.097,discarded
+1_FROG-REQ-003,1_FROG,as well as,0.101,discarded
+1_FROG-REQ-012,1_FROG,intuitively labeled,0.171,discarded
+1_FROG-REQ-012,1_FROG,easy to use,0.113,discarded
+1_FROG-REQ-015,1_FROG,as well as,0.098,discarded
+1_FROG-REQ-030,1_FROG,as well as,0.093,discarded
+1_FROG-REQ-031,1_FROG,intuitive,0.08,discarded
+1_FROG-REQ-049,1_FROG,as well as,0.126,discarded
+1_FROG-REQ-070,1_FROG,as well as,0.115,discarded
+1_FROG-REQ-080,1_FROG,as well as,0.151,discarded
+1_FROG-REQ-080,1_FROG,if applicable,0.308,justified
+1_FROG-REQ-101,1_FROG,as well as,0.11,discarded
+3_ONEM-REQ-004,3_ONEM,and shall also,0.117,discarded
+3_ONEM-REQ-026,3_ONEM,and shall also,0.083,discarded
+3_ONEM-REQ-049,3_ONEM,as well as,0.088,discarded
+3_ONEM-REQ-049,3_ONEM,if applicable,0.238,discarded
+3_ONEM-REQ-054,3_ONEM,and shall also,0.084,discarded
+3_ONEM-REQ-057,3_ONEM,if applicable,0.602,justified
+3_ONEM-REQ-059,3_ONEM,as well as,0.092,discarded
+4_UIC-REQ-024,4_UIC,and shall also,0.068,discarded
+4_UIC-REQ-025,4_UIC,as well as,0.087,discarded
+4_UIC-REQ-026,4_UIC,and shall also,0.066,discarded
+4_UIC-REQ-038,4_UIC,and shall also,0.165,discarded
+4_UIC-REQ-039,4_UIC,and shall also,0.138,discarded
+4_UIC-REQ-042,4_UIC,and shall also,0.072,discarded
+4_UIC-REQ-043,4_UIC,and shall also,0.126,discarded
+4_UIC-REQ-044,4_UIC,and shall also,0.31,justified
+4_UIC-REQ-047,4_UIC,and shall also,0.146,discarded
+4_UIC-REQ-052,4_UIC,and shall also,0.088,discarded
+4_UIC-REQ-062,4_UIC,and shall also,0.095,discarded
+4_UIC-REQ-063,4_UIC,and shall also,0.083,discarded
+4_UIC-REQ-064,4_UIC,and shall also,0.082,discarded
+4_UIC-REQ-065,4_UIC,and shall also,0.063,discarded
+4_UIC-REQ-066,4_UIC,and shall also,0.068,discarded
+4_UIC-REQ-068,4_UIC,and shall also,0.112,discarded
+4_UIC-REQ-071,4_UIC,and shall also,0.227,discarded
+4_UIC-REQ-075,4_UIC,as well as,0.26,justified
+4_UIC-REQ-076,4_UIC,as well as,0.111,discarded
+4_UIC-REQ-078,4_UIC,and shall also,0.08,discarded
+4_UIC-REQ-083,4_UIC,and shall also,0.148,discarded
+4_UIC-REQ-085,4_UIC,and shall also,0.18,discarded
+4_UIC-REQ-087,4_UIC,and shall also,0.222,discarded
+4_UIC-REQ-089,4_UIC,and shall also,0.076,discarded
+4_UIC-REQ-101,4_UIC,and shall also,0.138,discarded
+4_UIC-REQ-102,4_UIC,and shall also,0.443,justified
+4_UIC-REQ-104,4_UIC,and shall also,0.107,discarded
+4_UIC-REQ-106,4_UIC,and shall also,0.104,discarded
+4_UIC-REQ-109,4_UIC,and shall also,0.086,discarded
+4_UIC-REQ-110,4_UIC,and shall also,0.086,discarded
+4_UIC-REQ-113,4_UIC,and shall also,0.311,justified
+4_UIC-REQ-114,4_UIC,and shall also,0.08,discarded
+4_UIC-REQ-117,4_UIC,and shall also,0.086,discarded
+4_UIC-REQ-119,4_UIC,and shall also,0.071,discarded
+4_UIC-REQ-121,4_UIC,and shall also,0.077,discarded
+4_UIC-REQ-128,4_UIC,and shall also,0.096,discarded
+4_UIC-REQ-129,4_UIC,and shall also,0.043,discarded
+4_UIC-REQ-131,4_UIC,and shall also,0.103,discarded
+4_UIC-REQ-132,4_UIC,and shall also,0.091,discarded
+4_UIC-REQ-133,4_UIC,and shall also,0.089,discarded
+4_UIC-REQ-142,4_UIC,and shall also,0.091,discarded
+5_EVLA BACKEND SYSTEM REQUIREMENTS-REQ-011,5_EVLA BACKEND SYSTEM REQUIREMENTS,as well as,0.082,discarded
+5_EVLA BACKEND SYSTEM REQUIREMENTS-REQ-028,5_EVLA BACKEND SYSTEM REQUIREMENTS,as well as,0.078,discarded
+6-REQ-011,6,as well as,0.113,discarded
+6-REQ-014,6,and shall also,0.085,discarded
+6-REQ-021,6,and shall also,0.078,discarded
+6-REQ-022,6,and shall also,0.103,discarded
+6-REQ-025,6,and shall also,0.083,discarded
+6-REQ-027,6,and shall also,0.074,discarded
+6-REQ-034,6,and shall also,0.209,discarded
+6-REQ-036,6,and shall also,0.085,discarded
+6-REQ-046,6,and shall also,0.085,discarded
+6-REQ-047,6,and shall also,0.111,discarded
+6-REQ-051,6,and shall also,0.084,discarded
+6-REQ-052,6,and shall also,0.235,discarded
+6-REQ-055,6,if applicable,0.304,justified
+6-REQ-056,6,if applicable,0.39,justified
+6-REQ-059,6,and shall also,0.091,discarded
+6-REQ-061,6,and shall also,0.1,discarded
+6-REQ-061,6,if applicable,0.1,discarded
+6-REQ-065,6,and shall also,0.097,discarded
+6-REQ-066,6,and shall also,0.162,discarded
+6-REQ-067,6,and shall also,0.088,discarded
+6-REQ-069,6,and shall also,0.08,discarded
+6-REQ-074,6,and shall also,0.203,discarded
+6-REQ-076,6,and shall also,0.109,discarded
+6-REQ-077,6,and shall also,0.082,discarded
+6-REQ-078,6,and shall also,0.303,justified
+8-REQ-010,8,intuitive,0.155,discarded
+8-REQ-011,8,and shall also,0.322,justified
+8-REQ-012,8,and shall also,0.11,discarded
+8-REQ-013,8,and shall also,0.117,discarded
+8-REQ-014,8,and shall also,0.097,discarded
+8-REQ-022,8,as well as,0.119,discarded
+8-REQ-031,8,if applicable,0.309,justified
+9-REQ-004,9,as well as,0.083,discarded
+9-REQ-018,9,if applicable,0.498,justified
+10-REQ-002,10,as well as,0.098,discarded
+11-REQ-021,11,as well as,0.113,discarded
+11-REQ-043,11,if applicable,0.34,justified
+11-REQ-047,11,as well as,0.128,discarded
+12-REQ-002,12,if applicable,0.206,discarded
+12-REQ-009,12,as well as,0.092,discarded
+13-REQ-001,13,as well as,0.096,discarded
+13-REQ-002,13,as well as,0.129,discarded
+13-REQ-006,13,as well as,0.106,discarded
+13-REQ-014,13,as well as,0.097,discarded
+14-REQ-020,14,and shall also,0.154,discarded
+14-REQ-021,14,and shall also,0.317,justified
+14-REQ-022,14,and shall also,0.294,justified
+14-REQ-024,14,and shall also,0.148,discarded
+14-REQ-025,14,and shall also,0.197,discarded
+14-REQ-026,14,and shall also,0.213,discarded
+14-REQ-027,14,and shall also,0.135,discarded
+14-REQ-032,14,if applicable,0.602,justified
+14-REQ-034,14,and shall also,0.1,discarded
+14-REQ-036,14,and shall also,0.33,justified
+14-REQ-038,14,and shall also,0.085,discarded
+14-REQ-038,14,if applicable,0.194,discarded
+14-REQ-039,14,and shall also,0.15,discarded
+14-REQ-040,14,and shall also,0.148,discarded
+14-REQ-041,14,and shall also,0.356,justified
+14-REQ-041,14,if applicable,0.675,justified
+15-REQ-016,15,intuitive,0.096,discarded
+15-REQ-034,15,intuitive,0.096,discarded
+15-REQ-058,15,intuitive,0.096,discarded

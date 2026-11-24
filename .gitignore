@@ -97,3 +97,15 @@ reports/
 *.zip
 
 
+
+# Web Frontend & API runtime ignores
+node_modules/
+**/node_modules/
+dist/
+**/dist/
+.vite/
+**/.vite/
+*.log
+.env
+.env.*
+!.env.example

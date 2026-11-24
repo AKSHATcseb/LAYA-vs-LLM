@@ -1,0 +1,176 @@
+"""
+api.tests.test_api
+~~~~~~~~~~~~~~~~~~
+Unit tests for the FastAPI backend using TestClient and the Mock LLM client.
+"""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+import pytest
+from fastapi.testclient import TestClient
+
+# Ensure root workspace and analyzer package are in sys.path
+ROOT_DIR = Path(__file__).resolve().parent.parent.parent
+ANALYZER_DIR = ROOT_DIR / "LLM-Based-Software-Requirement-Quality-Analyser"
+if str(ROOT_DIR) not in sys.path:
+    sys.path.insert(0, str(ROOT_DIR))
+if str(ANALYZER_DIR) not in sys.path:
+    sys.path.insert(0, str(ANALYZER_DIR))
+
+from api.main import app
+from api.services.pipeline_service import settings
+
+client = TestClient(app)
+
+
+def test_health_check():
+    response = client.get("/api/health")
+    assert response.status_code == 200
+    assert response.json()["status"] == "healthy"
+
+
+def test_get_and_update_settings():
+    res = client.get("/api/settings")
+    assert res.status_code == 200
+    data = res.json()
+    assert "provider" in data
+    assert "providers" in data
+    assert any(p["id"] == "mock" for p in data["providers"])
+
+    # Update temperature
+    update_res = client.post("/api/settings", json={"temperature": 0.2, "provider": "mock"})
+    assert update_res.status_code == 200
+    assert update_res.json()["temperature"] == 0.2
+    assert update_res.json()["provider"] == "mock"
+
+
+def test_analyze_single_requirement_mock():
+    payload = {
+        "requirement": {
+            "req_id": "REQ-TEST-101",
+            "text": "The system shall quickly alert the user if temperature is high.",
+            "req_type": "Functional",
+        },
+        "srs_context": {
+            "document_title": "Thermal Control System",
+            "domain_summary": "Monitors thermal states and alarms.",
+            "surrounding_requirements": [],
+            "glossary": {},
+            "applicable_standards": ["ISO/IEC/IEEE 29148"],
+        },
+        "options": {
+            "provider": "mock",
+            "temperature": 0.0,
+            "judge": "llm",
+        },
+    }
+
+    res = client.post("/api/analyze", json=payload)
+    assert res.status_code == 200
+    result = res.json()
+
+    assert result["requirement"]["req_id"] == "REQ-TEST-101"
+    assert result["status"] == "completed"
+
+    # Layer 1
+    assert result["layer1_result"] is not None
+    assert len(result["layer1_result"]["attribute_scores"]) == 7
+    assert "overall_quality_score" in result["layer1_result"]
+
+    # Layer 2
+    assert result["layer2_result"] is not None
+    assert "retained_defects" in result["layer2_result"]
+
+    # Layer 3
+    assert result["layer3_result"] is not None
+    assert result["layer3_result"]["refined_text"]
+
+    # Layer 4
+    assert result["layer4_result"] is not None
+    assert result["layer4_result"]["verdict"] in ["validated", "rejected", "needs_human_attention"]
+
+    # Layer 5
+    assert result["layer5_result"] is not None
+    assert result["layer5_result"]["human_decision"]["status"] == "pending_review"
+
+
+def test_human_decision_flow():
+    # Analyze first
+    client.post("/api/analyze", json={
+        "requirement": {
+            "req_id": "REQ-DECIDE-01",
+            "text": "The system should be fast.",
+        },
+        "options": {"provider": "mock"},
+    })
+
+    # Accept decision
+    decide_res = client.post("/api/decision", json={
+        "req_id": "REQ-DECIDE-01",
+        "status": "accepted",
+        "reviewer_comments": "Looks good to me.",
+    })
+    assert decide_res.status_code == 200
+    d_data = decide_res.json()
+    assert d_data["layer5_result"]["human_decision"]["status"] == "accepted"
+    assert d_data["layer5_result"]["human_decision"]["reviewer_comments"] == "Looks good to me."
+
+    # Edit decision
+    edit_res = client.post("/api/decision", json={
+        "req_id": "REQ-DECIDE-01",
+        "status": "edited_by_human",
+        "custom_text": "The system response time shall not exceed 100 milliseconds.",
+        "reviewer_comments": "Manually tightened constraint.",
+    })
+    assert edit_res.status_code == 200
+    e_data = edit_res.json()
+    assert e_data["layer5_result"]["human_decision"]["status"] == "edited_by_human"
+    assert e_data["layer5_result"]["human_decision"]["final_text"] == "The system response time shall not exceed 100 milliseconds."
+
+
+def test_batch_parse_text():
+    text = (
+        "1.1 Navigation\n"
+        "REQ-01: The system shall compute routes.\n"
+        "REQ-02: The system shall display the map within 1 second."
+    )
+    res = client.post("/api/batch/parse-text", data={"text": text, "title": "Test Specs"})
+    assert res.status_code == 200
+    data = res.json()
+    assert data["total_count"] == 2
+    assert len(data["requirements"]) == 2
+    assert data["requirements"][0]["req_id"] == "REQ-01"
+
+
+def test_export_json_and_csv():
+    # Export JSON
+    json_res = client.post("/api/export/json")
+    assert json_res.status_code == 200
+    assert json_res.headers["content-type"].startswith("application/json")
+
+    # Export CSV
+    csv_res = client.post("/api/export/csv")
+    assert csv_res.status_code == 200
+    assert "text/csv" in csv_res.headers["content-type"]
+    assert "req_id" in csv_res.text
+
+
+def test_evolution_endpoints():
+    proj_res = client.get("/api/evolution/projects")
+    assert proj_res.status_code == 200
+    assert isinstance(proj_res.json(), list)
+
+    bench_res = client.get("/api/evolution/benchmarks")
+    assert bench_res.status_code == 200
+    assert isinstance(bench_res.json(), list)
+
+
+def test_evaluation_metrics_endpoint():
+    res = client.get("/api/evaluation/metrics")
+    assert res.status_code == 200
+    # May return summary or null if no run
+    if res.json() is not None:
+        data = res.json()
+        assert "metrics" in data

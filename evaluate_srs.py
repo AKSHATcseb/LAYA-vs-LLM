@@ -4,11 +4,13 @@ evaluate_srs.py
 Evaluation Script for the 15 Versioned SRS Projects.
 Computes the 5 project research metrics (UAR, RRR, FSR, IPR, APL) and
 performs the 3-way historical classification (Matched / Partially Matched / Not Matched).
+Supports both standard LLM decision layers and LAYA decision layers.
 
 Usage:
   python evaluate_srs.py --benchmark sample_benchmark.json --output evaluation_report.md
   python evaluate_srs.py --provider gemini --model gemini-2.5-flash
   python evaluate_srs.py --provider openai --model gpt-4o
+  python evaluate_srs.py --judge laya --laya-threshold 0.5
 """
 
 import argparse
@@ -26,6 +28,8 @@ from sqam_analyzer import (
     RequirementQualityPipeline,
     SRSContext,
 )
+from sqam_analyzer.decision_backend import LayaBackend
+from sqam_analyzer.laya_pipeline import build_laya_pipeline
 from sqam_analyzer.evaluator import (
     HistoricalCorrespondence,
     SRSEvaluator,
@@ -62,6 +66,18 @@ def main():
         "--model",
         default="gpt-4o",
         help="Model name (e.g. gpt-4o, gemini-2.5-flash)",
+    )
+    parser.add_argument(
+        "--judge",
+        choices=["llm", "laya"],
+        default="llm",
+        help="Decision model for Layers 2 and 4 ('llm' uses LLM reasoner/validator; 'laya' uses LAYA).",
+    )
+    parser.add_argument(
+        "--laya-threshold",
+        type=float,
+        default=0.5,
+        help="Probability threshold used by LAYA decision layers (default: 0.5).",
     )
     parser.add_argument(
         "--output",
@@ -105,16 +121,31 @@ def main():
     else:
         raise ValueError(f"Unknown provider: {args.provider}")
 
-    pipeline = RequirementQualityPipeline(default_llm=llm_client)
+    # Build Pipeline
+    if args.judge == "laya":
+        console.print(f"[bold cyan]Initializing LAYA Decision Backend (threshold={args.laya_threshold})...[/bold cyan]")
+        try:
+            backend = LayaBackend()
+            pipeline = build_laya_pipeline(
+                llm_client=llm_client,
+                backend=backend,
+                threshold=args.laya_threshold,
+            )
+        except Exception as exc:
+            console.print(f"[bold red]Failed to initialize LAYA backend: {exc}[/bold red]")
+            sys.exit(1)
+    else:
+        pipeline = RequirementQualityPipeline(default_llm=llm_client)
+
     evaluator = SRSEvaluator(pipeline=pipeline)
 
-    console.print(f"[bold green]Running blind pipeline evaluation across {len(pairs)} requirements...[/bold green]\n")
+    console.print(f"[bold green]Running blind pipeline evaluation ({args.judge.upper()} mode) across {len(pairs)} requirements...[/bold green]\n")
     eval_result = evaluator.evaluate_dataset(pairs, srs_context)
 
     metrics = eval_result["metrics"]
 
     # Render Summary Table
-    table = Table(title="[bold yellow]SQAM Research Metrics Summary[/bold yellow]", show_header=True)
+    table = Table(title=f"[bold yellow]SQAM Research Metrics Summary ({args.judge.upper()} Mode)[/bold yellow]", show_header=True)
     table.add_column("Metric", style="cyan", width=12)
     table.add_column("Full Name", width=34)
     table.add_column("Formula / Meaning", width=42)
@@ -172,7 +203,7 @@ def main():
     console.print(corr_table)
 
     # Render Markdown Report
-    md_content = evaluator.render_summary_markdown(eval_result, project_name="15 Versioned SRS Benchmark")
+    md_content = evaluator.render_summary_markdown(eval_result, project_name=f"15 Versioned SRS Benchmark ({args.judge.upper()})")
     with open(args.output, "w", encoding="utf-8") as f:
         f.write(md_content)
     console.print(f"\n[bold green]Complete evaluation report exported to {args.output}![/bold green]\n")

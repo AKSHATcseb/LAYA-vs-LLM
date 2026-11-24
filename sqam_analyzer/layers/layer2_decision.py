@@ -9,16 +9,18 @@ from sqam_analyzer.models import (
 class Layer2DecisionReasoner(Layer2DefectReasoner):
     """Layer 2 judged by LAYA instead of an LLM."""
 
-    def __init__(self, backend, threshold: float = 0.5, max_neighbours: int = 5):
+    def __init__(self, backend, threshold: float = 0.25, max_neighbours: int = 5):
         super().__init__(llm_client=None)
         self.backend = backend
         self.threshold = threshold
         self.max_neighbours = max_neighbours
 
     def _state(self, req: Requirement, ctx: SRSContext, d: Shortcoming) -> str:
-        neigh = " | ".join(ctx.surrounding_requirements[: self.max_neighbours])
+        neigh = " | ".join(ctx.surrounding_requirements[: self.max_neighbours]) if ctx.surrounding_requirements else "None"
+        gloss = " | ".join(f"{k}: {v}" for k, v in ctx.glossary.items()) if ctx.glossary else "None"
         return (
             f"Domain: {ctx.domain_summary}\n"
+            f"Glossary: {gloss}\n"
             f"Nearby requirements: {neigh}\n"
             f"Requirement: {req.text}\n"
             f"Flagged attribute: {d.attribute.value}\n"

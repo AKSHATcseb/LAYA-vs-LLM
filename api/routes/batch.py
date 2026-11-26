@@ -11,6 +11,7 @@ import json
 import logging
 import os
 import tempfile
+import time
 import uuid
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -50,13 +51,20 @@ class StartBatchRequest(BaseModel):
 
 class BatchJobStatus(BaseModel):
     job_id: str
-    status: str  # "queued", "running", "completed", "failed"
+    status: str  # "queued", "running", "completed", "failed", "cancelled"
     total_requirements: int
     processed_count: int
     progress_percentage: float
     current_req_id: Optional[str] = None
     results: List[PipelineExecutionResult] = []
     error_message: Optional[str] = None
+    duration_seconds: Optional[float] = None
+    avg_time_per_req: Optional[float] = None
+    pipeline_mode: Optional[str] = None
+    judge: Optional[str] = None
+    model_name: Optional[str] = None
+    start_time: Optional[float] = None
+    completed_at: Optional[float] = None
 
 
 def run_batch_job_sync(
@@ -72,8 +80,16 @@ def run_batch_job_sync(
     provider = options.provider or settings.provider
     model = options.model or settings.model
     temperature = options.temperature if options.temperature is not None else settings.temperature
-    judge = options.judge or settings.judge
+    judge = (options.judge or settings.judge).lower()
     laya_threshold = options.laya_threshold if options.laya_threshold is not None else settings.laya_threshold
+
+    pipeline_label = "LAYA Integrated" if judge == "laya" else f"Pure LLM ({model})"
+    job["pipeline_mode"] = pipeline_label
+    job["judge"] = judge
+    job["model_name"] = model
+
+    job_start_perf = time.perf_counter()
+    job["start_time"] = time.time()
 
     try:
         pipeline = get_pipeline(
@@ -84,8 +100,31 @@ def run_batch_job_sync(
         )
 
         for idx, req in enumerate(requirements):
+            # Check if job was cancelled by user
+            if job.get("cancel_requested"):
+                logger.info("Batch job %s cancelled by user.", job_id)
+                job["status"] = "cancelled"
+                job["current_req_id"] = None
+                elapsed = time.perf_counter() - job_start_perf
+                job["duration_seconds"] = round(elapsed, 2)
+                if idx > 0:
+                    job["avg_time_per_req"] = round(elapsed / idx, 2)
+                return
+
             job["current_req_id"] = req.req_id
             job["processed_count"] = idx
+
+            # Check if requirement was already successfully completed in a prior run
+            existing = saved_results.get(req.req_id)
+            if existing and existing.status == "completed" and existing.layer1_result is not None:
+                logger.info("Requirement %s already completed successfully. Skipping to save time and API quota.", req.req_id)
+                job["results"].append(existing)
+                job["processed_count"] = idx + 1
+                job["progress_percentage"] = round(((idx + 1) / len(requirements)) * 100, 1)
+                elapsed = time.perf_counter() - job_start_perf
+                job["duration_seconds"] = round(elapsed, 2)
+                job["avg_time_per_req"] = round(elapsed / (idx + 1), 2)
+                continue
 
             res = pipeline.analyze_requirement(
                 requirement=req,
@@ -100,13 +139,23 @@ def run_batch_job_sync(
 
             job["processed_count"] = idx + 1
             job["progress_percentage"] = round(((idx + 1) / len(requirements)) * 100, 1)
+            elapsed = time.perf_counter() - job_start_perf
+            job["duration_seconds"] = round(elapsed, 2)
+            job["avg_time_per_req"] = round(elapsed / (idx + 1), 2)
 
+        total_dur = time.perf_counter() - job_start_perf
         job["status"] = "completed"
         job["current_req_id"] = None
+        job["duration_seconds"] = round(total_dur, 2)
+        job["avg_time_per_req"] = round(total_dur / max(1, len(requirements)), 2)
+        job["completed_at"] = time.time()
     except Exception as exc:
         logger.exception("Batch job %s failed", job_id)
         job["status"] = "failed"
         job["error_message"] = str(exc)
+        total_dur = time.perf_counter() - job_start_perf
+        job["duration_seconds"] = round(total_dur, 2)
+        job["completed_at"] = time.time()
 
 
 @router.post("/parse", response_model=BatchParseResponse)
@@ -225,6 +274,9 @@ def start_batch_analysis(payload: StartBatchRequest, background_tasks: Backgroun
     job_id = str(uuid.uuid4())
     context = payload.srs_context or get_fallback_srs_context()
     options = payload.options or AnalysisOptions()
+    judge = (options.judge or settings.judge).lower()
+    model = options.model or settings.model
+    pipeline_label = "LAYA Integrated" if judge == "laya" else f"Pure LLM ({model})"
 
     batch_jobs[job_id] = {
         "job_id": job_id,
@@ -235,6 +287,13 @@ def start_batch_analysis(payload: StartBatchRequest, background_tasks: Backgroun
         "current_req_id": None,
         "results": [],
         "error_message": None,
+        "duration_seconds": None,
+        "avg_time_per_req": None,
+        "pipeline_mode": pipeline_label,
+        "judge": judge,
+        "model_name": model,
+        "start_time": None,
+        "completed_at": None,
     }
 
     background_tasks.add_task(
@@ -258,3 +317,34 @@ def get_batch_job_status(job_id: str):
 
     data = batch_jobs[job_id]
     return BatchJobStatus(**data)
+
+
+@router.post("/jobs/{job_id}/cancel")
+def cancel_batch_job(job_id: str):
+    """
+    Cancels an active or queued batch evaluation job.
+    """
+    if job_id not in batch_jobs:
+        raise HTTPException(status_code=404, detail=f"Job {job_id} not found.")
+
+    job = batch_jobs[job_id]
+    job["cancel_requested"] = True
+    job["status"] = "cancelled"
+    job["current_req_id"] = None
+    logger.info("Batch job %s cancellation flagged.", job_id)
+    return {"job_id": job_id, "status": "cancelled"}
+
+
+@router.post("/reset")
+def reset_batch_state():
+    """
+    Cancels any active batch job and resets saved results to start a completely new analysis.
+    """
+    for jid, job in batch_jobs.items():
+        if job.get("status") in ["queued", "running"]:
+            job["cancel_requested"] = True
+            job["status"] = "cancelled"
+            job["current_req_id"] = None
+    saved_results.clear()
+    logger.info("Batch state and saved results reset.")
+    return {"status": "reset", "message": "Batch evaluation reset successfully."}

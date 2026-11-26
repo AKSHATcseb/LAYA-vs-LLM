@@ -130,6 +130,66 @@ def test_human_decision_flow():
     assert e_data["layer5_result"]["human_decision"]["final_text"] == "The system response time shall not exceed 100 milliseconds."
 
 
+def test_bulk_human_decision_flow():
+    # Analyze 2 requirements
+    client.post("/api/analyze", json={
+        "requirement": {
+            "req_id": "REQ-BULK-01",
+            "text": "The system shall quickly process user queries.",
+        },
+        "options": {"provider": "mock"},
+    })
+    client.post("/api/analyze", json={
+        "requirement": {
+            "req_id": "REQ-BULK-02",
+            "text": "The system shall display intuitive dashboards.",
+        },
+        "options": {"provider": "mock"},
+    })
+
+    # Bulk Accept All
+    bulk_accept = client.post("/api/decision/bulk", json={
+        "req_ids": ["REQ-BULK-01", "REQ-BULK-02"],
+        "status": "accepted",
+        "reviewer_comments": "Bulk accepted all in one click.",
+    })
+    assert bulk_accept.status_code == 200
+    res_list = bulk_accept.json()
+    assert len(res_list) == 2
+    for item in res_list:
+        assert item["layer5_result"]["human_decision"]["status"] == "accepted"
+        assert item["layer5_result"]["human_decision"]["reviewer_comments"] == "Bulk accepted all in one click."
+
+    # Bulk Reject All
+    bulk_reject = client.post("/api/decision/bulk", json={
+        "req_ids": ["REQ-BULK-01", "REQ-BULK-02"],
+        "status": "rejected",
+        "reviewer_comments": "Bulk rejected all in one click.",
+    })
+    assert bulk_reject.status_code == 200
+    reject_list = bulk_reject.json()
+    assert len(reject_list) == 2
+    for item in reject_list:
+        assert item["layer5_result"]["human_decision"]["status"] == "rejected"
+
+    # Now verify individual review still allows manual editing
+    manual_edit = client.post("/api/decision", json={
+        "req_id": "REQ-BULK-01",
+        "status": "edited_by_human",
+        "custom_text": "The system shall process user queries within 150 ms.",
+        "reviewer_comments": "Manual review edit after bulk reject.",
+    })
+    assert manual_edit.status_code == 200
+    m_data = manual_edit.json()
+    assert m_data["layer5_result"]["human_decision"]["status"] == "edited_by_human"
+    assert m_data["layer5_result"]["human_decision"]["final_text"] == "The system shall process user queries within 150 ms."
+
+    # Verify REQ-BULK-02 is still rejected
+    req2_res = client.get("/api/results/REQ-BULK-02")
+    assert req2_res.status_code == 200
+    assert req2_res.json()["layer5_result"]["human_decision"]["status"] == "rejected"
+
+
 def test_batch_parse_text():
     text = (
         "1.1 Navigation\n"
@@ -144,7 +204,7 @@ def test_batch_parse_text():
     assert data["requirements"][0]["req_id"] == "REQ-01"
 
 
-def test_export_json_and_csv():
+def test_export_json_csv_and_pdf():
     # Export JSON
     json_res = client.post("/api/export/json")
     assert json_res.status_code == 200
@@ -155,6 +215,16 @@ def test_export_json_and_csv():
     assert csv_res.status_code == 200
     assert "text/csv" in csv_res.headers["content-type"]
     assert "req_id" in csv_res.text
+
+    # Export PDF (preserves format and sequence order)
+    pdf_res = client.post(
+        "/api/export/pdf",
+        json={"document_title": "Automated Test SRS Document"},
+    )
+    assert pdf_res.status_code == 200
+    assert pdf_res.headers["content-type"] == "application/pdf"
+    assert "Automated_Test_SRS_Document_Updated_SRS.pdf" in pdf_res.headers["content-disposition"]
+    assert pdf_res.content.startswith(b"%PDF")
 
 
 def test_evolution_endpoints():

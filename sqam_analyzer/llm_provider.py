@@ -184,18 +184,43 @@ class GeminiLLMClient(BaseLLMClient):
         temperature: float = 0.0,
         max_tokens: int = 2048,
     ) -> str:
+        import re
+        import time
         config = self._types.GenerateContentConfig(
             system_instruction=system_prompt,
             temperature=temperature,
             max_output_tokens=max_tokens,
             response_mime_type="application/json",
         )
-        response = self.client.models.generate_content(
-            model=self.model_name,
-            contents=user_prompt,
-            config=config,
-        )
-        return response.text or ""
+
+        max_retries = 8
+        backoff = 3.0
+        response = None
+
+        for attempt in range(max_retries):
+            try:
+                response = self.client.models.generate_content(
+                    model=self.model_name,
+                    contents=user_prompt,
+                    config=config,
+                )
+                break
+            except Exception as e:
+                err_str = str(e)
+                if ("429" in err_str or "RESOURCE_EXHAUSTED" in err_str) and attempt < max_retries - 1:
+                    m = re.search(r"retryDelay['\"]?:\s*['\"]?(\d+(?:\.\d+)?)s?['\"]?", err_str, re.IGNORECASE)
+                    wait_sec = float(m.group(1)) + 2.0 if m else backoff
+                    logger.warning("Gemini API rate limit hit (429). Retrying in %.1fs (attempt %d/%d)...", wait_sec, attempt + 1, max_retries)
+                    time.sleep(wait_sec)
+                    backoff = min(60.0, backoff * 2.0)
+                elif ("503" in err_str or "UNAVAILABLE" in err_str) and attempt < max_retries - 1:
+                    logger.warning("Gemini API unavailable (503). Retrying in %.1fs (attempt %d/%d)...", backoff, attempt + 1, max_retries)
+                    time.sleep(backoff)
+                    backoff = min(60.0, backoff * 2.0)
+                else:
+                    raise e
+
+        return response.text if response else ""
 
 
 # ---------------------------------------------------------------------------

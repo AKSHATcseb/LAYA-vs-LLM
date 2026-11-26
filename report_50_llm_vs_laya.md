@@ -31,9 +31,11 @@
 
 | **Layer 2 Gating Agreement with LLM** | Baseline (100%) | **31 / 50 (62.0%)** ($\kappa = 0.0246$) | **31 / 50 (62.0%)** ($\kappa = 0.0000$) | Lowering $\tau$ to $0.18$ doubles Cohen's kappa concordance |
 
-| **Computational Latency per Requirement** | ~1.8 – 3.2 s / req (Network API calls) | **31.67 s / req** (Local CPU, all checks) | **31.67 s / req** (Local CPU, all checks) | CPU forward passes for multiple candidate shortcomings; on GPU/accelerators this reduces to <0.3s |
+| **Computational Latency per Requirement** | **Median: 4.72 s \| p95: 16.01 s** (All 50)<br>**Median: 5.79 s \| p95: 19.81 s** (Active 31) | **Median: 4.99 s \| p95: 7.50 s** (All 50, outlier dropped)<br>**Median: 5.92 s \| p95: 8.57 s** (Active 31, outlier dropped) | **Median: 4.99 s \| p95: 7.50 s** (All 50, outlier dropped)<br>**Median: 5.92 s \| p95: 8.57 s** (Active 31, outlier dropped) | **Identical median throughput (~5.8s); LAYA cuts p95 tail latency by 56.8%** (Prior 31.67s mean was skewed by a single 1,441.5s cold-start outlier) |
 
-| **API Token Consumption** | ~1,100 – 1,800 tokens / requirement | **0 tokens** (Layers 2 & 4 run locally) | **0 tokens** (Layers 2 & 4 run locally) | 100% token savings for decision triage and safety auditing |
+| **API Token Consumption** | **136,248 total tokens** (87,327 in L2 + 48,921 in L4; avg 1,682 tokens/call) | **0 tokens** (Layers 2 & 4 run locally) | **0 tokens** (Layers 2 & 4 run locally) | **136,248 tokens saved (100% token savings)** |
+
+| **Remote API Calls Required** | **81 discrete remote calls** (50 in L2 + 31 in L4) | **0 calls** (Layers 2 & 4 run locally) | **0 calls** (Layers 2 & 4 run locally) | **81 API roundtrips eliminated (100% network savings)** |
 
 
 ---

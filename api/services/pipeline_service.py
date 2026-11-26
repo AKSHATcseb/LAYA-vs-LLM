@@ -52,6 +52,18 @@ except Exception:
     build_laya_pipeline = None  # type: ignore
     LAYA_AVAILABLE = False
 
+_laya_backend_singleton: Optional[Any] = None
+
+
+def get_laya_backend() -> Any:
+    """Returns a cached singleton instance of LayaBackend to avoid reloading 3GB weights on CPU."""
+    global _laya_backend_singleton
+    if _laya_backend_singleton is None:
+        if not LAYA_AVAILABLE or LayaBackend is None:
+            raise RuntimeError("LAYA backend is not available in the current environment.")
+        _laya_backend_singleton = LayaBackend()
+    return _laya_backend_singleton
+
 
 # In-memory settings and state
 class PipelineSettings:
@@ -104,7 +116,7 @@ def get_pipeline(
     if j == "laya":
         if not LAYA_AVAILABLE or build_laya_pipeline is None:
             raise RuntimeError("LAYA backend is not available in the current environment.")
-        backend = LayaBackend()
+        backend = get_laya_backend()
         return build_laya_pipeline(llm_client=llm, backend=backend, threshold=thresh)
 
     return RequirementQualityPipeline(default_llm=llm)
@@ -133,6 +145,14 @@ def record_human_decision(
     )
     res.layer5_result = updated_l5
     saved_results[result_id] = res
+
+    # Keep batch jobs in sync if they contain this requirement result
+    for job in batch_jobs.values():
+        if "results" in job and isinstance(job["results"], list):
+            for i, r in enumerate(job["results"]):
+                if getattr(r, "requirement", None) and r.requirement.req_id == result_id:
+                    job["results"][i] = res
+
     return res
 
 
@@ -197,3 +217,353 @@ def export_results_to_csv(results: List[PipelineExecutionResult]) -> str:
         ])
 
     return output.getvalue()
+
+
+def export_results_to_pdf(
+    results: List[PipelineExecutionResult],
+    document_title: Optional[str] = None,
+    requirements_order: Optional[List[Requirement]] = None,
+) -> bytes:
+    """
+    Generates an ISO/IEC/IEEE 29148 compliant Software Requirements Specification (SRS) PDF
+    containing all updated requirements in their exact sequence order.
+    """
+    import html
+    from datetime import datetime, timezone
+    from reportlab.lib import colors
+    from reportlab.lib.pagesizes import letter
+    from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+    from reportlab.pdfgen import canvas
+    from reportlab.platypus import (
+        HRFlowable,
+        KeepTogether,
+        Paragraph,
+        SimpleDocTemplate,
+        Spacer,
+        Table,
+        TableStyle,
+    )
+
+    class NumberedCanvas(canvas.Canvas):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            self._saved_page_states = []
+
+        def showPage(self):
+            self._saved_page_states.append(dict(self.__dict__))
+            self._startPage()
+
+        def save(self):
+            num_pages = len(self._saved_page_states)
+            for state in self._saved_page_states:
+                self.__dict__.update(state)
+                self.draw_page_decorations(num_pages)
+                canvas.Canvas.showPage(self)
+            canvas.Canvas.save(self)
+
+        def draw_page_decorations(self, page_count):
+            self.saveState()
+            self.setFont("Helvetica", 8)
+            self.setFillColor(colors.HexColor("#64748b"))
+            self.setStrokeColor(colors.HexColor("#cbd5e1"))
+            self.setLineWidth(0.5)
+
+            # Running header on page 2+
+            if self._pageNumber > 1:
+                self.drawString(36, letter[1] - 25, "Software Requirements Specification · SQAM Quality Analyzer")
+                self.line(36, letter[1] - 28, letter[0] - 36, letter[1] - 28)
+
+            # Running footer on all pages
+            self.line(36, 32, letter[0] - 36, 32)
+            self.drawString(36, 20, "ISO/IEC/IEEE 29148:2018 Compliant Specification")
+            self.drawRightString(letter[0] - 36, 20, f"Page {self._pageNumber} of {page_count}")
+            self.restoreState()
+
+    buf = io.BytesIO()
+    doc = SimpleDocTemplate(
+        buf,
+        pagesize=letter,
+        leftMargin=36,
+        rightMargin=36,
+        topMargin=36,
+        bottomMargin=44,
+    )
+    styles = getSampleStyleSheet()
+
+    # Custom styles
+    title_style = ParagraphStyle(
+        "DocTitle",
+        parent=styles["Heading1"],
+        fontName="Helvetica-Bold",
+        fontSize=18,
+        leading=22,
+        textColor=colors.HexColor("#0f172a"),
+        spaceAfter=4,
+    )
+    subtitle_style = ParagraphStyle(
+        "DocSubtitle",
+        parent=styles["Normal"],
+        fontName="Helvetica",
+        fontSize=9.5,
+        leading=13,
+        textColor=colors.HexColor("#475569"),
+        spaceAfter=10,
+    )
+    section_style = ParagraphStyle(
+        "SectionHeading",
+        parent=styles["Heading2"],
+        fontName="Helvetica-Bold",
+        fontSize=12,
+        leading=15,
+        textColor=colors.HexColor("#0d9488"),
+        spaceBefore=14,
+        spaceAfter=6,
+    )
+    req_id_style = ParagraphStyle(
+        "ReqIdStyle",
+        parent=styles["Normal"],
+        fontName="Helvetica-Bold",
+        fontSize=9,
+        leading=12,
+        textColor=colors.HexColor("#0f172a"),
+    )
+    req_status_style = ParagraphStyle(
+        "ReqStatusStyle",
+        parent=styles["Normal"],
+        fontName="Helvetica-Bold",
+        fontSize=8,
+        leading=11,
+        alignment=2,
+    )
+    req_text_style = ParagraphStyle(
+        "ReqTextStyle",
+        parent=styles["Normal"],
+        fontName="Helvetica",
+        fontSize=9.5,
+        leading=14,
+        textColor=colors.HexColor("#0f172a"),
+    )
+    req_audit_style = ParagraphStyle(
+        "ReqAuditStyle",
+        parent=styles["Normal"],
+        fontName="Helvetica",
+        fontSize=8,
+        leading=11,
+        textColor=colors.HexColor("#475569"),
+    )
+    meta_label_style = ParagraphStyle(
+        "MetaLabel",
+        parent=styles["Normal"],
+        fontName="Helvetica",
+        fontSize=8.5,
+        leading=12,
+        textColor=colors.HexColor("#334155"),
+    )
+
+    # Sequence alignment & mapping
+    result_map: Dict[str, PipelineExecutionResult] = {
+        r.requirement.req_id: r for r in results if getattr(r, "requirement", None)
+    }
+
+    ordered_items: List[Tuple[Requirement, Optional[PipelineExecutionResult]]] = []
+    seen_ids = set()
+
+    if requirements_order:
+        for req in requirements_order:
+            ordered_items.append((req, result_map.get(req.req_id)))
+            seen_ids.add(req.req_id)
+
+    for r in results:
+        if getattr(r, "requirement", None) and r.requirement.req_id not in seen_ids:
+            ordered_items.append((r.requirement, r))
+            seen_ids.add(r.requirement.req_id)
+
+    if not ordered_items and results:
+        for r in results:
+            if getattr(r, "requirement", None):
+                ordered_items.append((r.requirement, r))
+
+    # Calculate statistics
+    total_reqs = len(ordered_items)
+    accepted_count = 0
+    rejected_count = 0
+    edited_count = 0
+    pending_count = 0
+
+    prepared_items = []
+    for req, res in ordered_items:
+        l5 = res.layer5_result if res else None
+        h_dec = l5.human_decision if l5 else None
+        dec_status = h_dec.status if h_dec else HumanDecisionStatus.PENDING_REVIEW
+
+        if h_dec and h_dec.final_text:
+            updated_text = h_dec.final_text
+        elif dec_status == HumanDecisionStatus.ACCEPTED and res and res.layer3_result and res.layer3_result.refined_text:
+            updated_text = res.layer3_result.refined_text
+        elif dec_status == HumanDecisionStatus.REJECTED:
+            updated_text = req.text
+        elif res and res.layer3_result and res.layer4_result and res.layer4_result.is_valid:
+            updated_text = res.layer3_result.refined_text
+        else:
+            updated_text = req.text
+
+        if dec_status == HumanDecisionStatus.ACCEPTED:
+            accepted_count += 1
+            status_text = "[ACCEPTED REFINEMENT]"
+            status_color = "#059669"
+        elif dec_status == HumanDecisionStatus.REJECTED:
+            rejected_count += 1
+            status_text = "[REJECTED · ORIGINAL RETAINED]"
+            status_color = "#e11d48"
+        elif dec_status == HumanDecisionStatus.EDITED_BY_HUMAN:
+            edited_count += 1
+            status_text = "[EDITED BY HUMAN]"
+            status_color = "#0284c7"
+        else:
+            pending_count += 1
+            status_text = "[PENDING REVIEW]"
+            status_color = "#d97706"
+
+        is_modified = updated_text.strip() != req.text.strip()
+
+        prepared_items.append({
+            "req": req,
+            "res": res,
+            "updated_text": updated_text,
+            "status_text": status_text,
+            "status_color": status_color,
+            "is_modified": is_modified,
+            "section": req.section or "Specification Statements",
+        })
+
+    # Assemble Document Story
+    story = []
+
+    doc_display_title = document_title.strip() if document_title and document_title.strip() else "Software Requirements Specification"
+    story.append(Paragraph(html.escape(doc_display_title), title_style))
+    story.append(
+        Paragraph(
+            "Updated Quality Baseline Specification · Evaluated against ISO/IEC/IEEE 29148:2018 Standards",
+            subtitle_style,
+        )
+    )
+    story.append(HRFlowable(width="100%", thickness=1.5, color=colors.HexColor("#0d9488"), spaceAfter=10))
+
+    # Metadata Summary Box
+    now_str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    meta_rows = [
+        [
+            Paragraph(f"<b>Document Title:</b> {html.escape(doc_display_title)}", meta_label_style),
+            Paragraph(f"<b>Total Requirements:</b> {total_reqs}", meta_label_style),
+        ],
+        [
+            Paragraph(f"<b>Generated:</b> {now_str}", meta_label_style),
+            Paragraph(
+                f"<b>Human Decisions:</b> "
+                f"<font color='#059669'><b>{accepted_count}</b> Accepted</font> · "
+                f"<font color='#e11d48'><b>{rejected_count}</b> Rejected</font> · "
+                f"<font color='#0284c7'><b>{edited_count}</b> Edited</font> · "
+                f"<font color='#d97706'><b>{pending_count}</b> Pending</font>",
+                meta_label_style,
+            ),
+        ],
+        [
+            Paragraph("<b>Applicable Standard:</b> ISO/IEC/IEEE 29148:2018 & IEEE 830", meta_label_style),
+            Paragraph("<b>Quality Audit Engine:</b> 5-Layer AI & Formal Verification Pipeline", meta_label_style),
+        ],
+    ]
+    meta_table = Table(meta_rows, colWidths=[270, 270])
+    meta_table.setStyle(
+        TableStyle([
+            ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#f8fafc")),
+            ("BOX", (0, 0), (-1, -1), 0.75, colors.HexColor("#cbd5e1")),
+            ("INNERGRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#e2e8f0")),
+            ("TOPPADDING", (0, 0), (-1, -1), 4),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+            ("LEFTPADDING", (0, 0), (-1, -1), 8),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 8),
+        ])
+    )
+    story.append(meta_table)
+    story.append(Spacer(1, 14))
+
+    # Group by sections in original sequence order
+    current_sec = None
+    for item in prepared_items:
+        sec = item["section"]
+        if sec != current_sec:
+            current_sec = sec
+            story.append(Paragraph(html.escape(sec), section_style))
+
+        req = item["req"]
+        res = item["res"]
+        updated_text = item["updated_text"]
+        status_text = item["status_text"]
+        status_color = item["status_color"]
+        is_modified = item["is_modified"]
+
+        # Card header
+        req_type_label = req.req_type or "Functional Requirement"
+        hdr_left = Paragraph(
+            f"<b><font color='#0d9488'>{html.escape(req.req_id)}</font></b> · {html.escape(req_type_label)}",
+            req_id_style,
+        )
+        hdr_right = Paragraph(
+            f"<font color='{status_color}'><b>{status_text}</b></font>",
+            req_status_style,
+        )
+
+        # Card body: Updated Requirement
+        body_p = Paragraph(f"<b>Statement:</b> {html.escape(updated_text)}", req_text_style)
+
+        card_rows = [
+            [hdr_left, hdr_right],
+            [body_p, ""],
+        ]
+
+        # Audit trace if modified
+        if is_modified:
+            original_esc = html.escape(req.text)
+            audit_lines = [f"<b>Original:</b> {original_esc}"]
+            if res and res.layer3_result and res.layer3_result.changes_made:
+                changes_str = "; ".join(res.layer3_result.changes_made)
+                audit_lines.append(f"<b>Refinement Summary:</b> {html.escape(changes_str)}")
+            audit_p = Paragraph("<br/>".join(audit_lines), req_audit_style)
+            card_rows.append([audit_p, ""])
+
+        # Score & verdict note if available
+        if res and res.layer1_result:
+            score = res.layer1_result.overall_quality_score
+            verdict = res.layer4_result.verdict.value if (res.layer4_result and res.layer4_result.verdict) else "Compliant"
+            verdict_color = "#059669" if verdict == "validated" else "#e11d48"
+            score_p = Paragraph(
+                f"<i>Quality Score:</i> <b>{score:.1f}/10</b> · <i>L4 Formal Verdict:</i> <font color='{verdict_color}'><b>{verdict.upper()}</b></font>",
+                req_audit_style,
+            )
+            card_rows.append([score_p, ""])
+
+        card_table = Table(card_rows, colWidths=[380, 160])
+        table_style_commands = [
+            ("SPAN", (0, 1), (1, 1)),
+            ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#ffffff")),
+            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#f8fafc")),
+            ("BOX", (0, 0), (-1, -1), 0.75, colors.HexColor("#cbd5e1")),
+            ("LINEBELOW", (0, 0), (-1, 0), 0.5, colors.HexColor("#e2e8f0")),
+            ("TOPPADDING", (0, 0), (-1, -1), 5),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+            ("LEFTPADDING", (0, 0), (-1, -1), 8),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 8),
+        ]
+        if len(card_rows) > 2:
+            table_style_commands.append(("SPAN", (0, 2), (1, 2)))
+            table_style_commands.append(("BACKGROUND", (0, 2), (-1, 2), colors.HexColor("#fdfefe")))
+        if len(card_rows) > 3:
+            table_style_commands.append(("SPAN", (0, 3), (1, 3)))
+
+        card_table.setStyle(TableStyle(table_style_commands))
+
+        story.append(KeepTogether(card_table))
+        story.append(Spacer(1, 7))
+
+    doc.build(story, canvasmaker=NumberedCanvas)
+    return buf.getvalue()

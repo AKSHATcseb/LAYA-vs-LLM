@@ -48,6 +48,12 @@ class DecisionRequest(BaseModel):
     reviewer_comments: Optional[str] = None
 
 
+class BulkDecisionRequest(BaseModel):
+    req_ids: Optional[List[str]] = None
+    status: HumanDecisionStatus
+    reviewer_comments: Optional[str] = None
+
+
 def get_fallback_srs_context() -> SRSContext:
     return SRSContext(
         document_title="Software Requirements Specification",
@@ -111,6 +117,29 @@ def submit_human_decision(payload: DecisionRequest):
         raise HTTPException(status_code=404, detail=f"Result with req_id '{payload.req_id}' not found.")
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router.post("/decision/bulk", response_model=List[PipelineExecutionResult])
+def submit_bulk_human_decision(payload: BulkDecisionRequest):
+    """
+    Records a Layer 5 human review decision (ACCEPTED or REJECTED) for multiple or all requirements in one click.
+    """
+    target_ids = payload.req_ids if payload.req_ids is not None else list(saved_results.keys())
+    updated_results: List[PipelineExecutionResult] = []
+
+    for req_id in target_ids:
+        if req_id in saved_results:
+            try:
+                updated = record_human_decision(
+                    result_id=req_id,
+                    status=payload.status,
+                    reviewer_comments=payload.reviewer_comments,
+                )
+                updated_results.append(updated)
+            except Exception:
+                continue
+
+    return updated_results
 
 
 @router.get("/results", response_model=List[PipelineExecutionResult])

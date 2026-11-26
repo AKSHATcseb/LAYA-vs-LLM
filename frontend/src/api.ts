@@ -65,6 +65,35 @@ export const api = {
     return handleResponse<PipelineExecutionResult>(res)
   },
 
+  // Submit Bulk L5 Decisions (Accept All or Reject All in one click)
+  async submitBulkDecision(
+    reqIds: string[],
+    status: HumanDecisionStatus,
+    reviewerComments?: string
+  ): Promise<PipelineExecutionResult[]> {
+    try {
+      const res = await fetch(`${BASE_URL}/api/decision/bulk`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          req_ids: reqIds,
+          status,
+          reviewer_comments: reviewerComments,
+        }),
+      })
+      if (res.ok) {
+        return await handleResponse<PipelineExecutionResult[]>(res)
+      }
+    } catch {
+      // Fallback below if endpoint fails
+    }
+
+    // Resilient fallback to individual calls
+    return Promise.all(
+      reqIds.map((id) => api.submitDecision(id, status, undefined, reviewerComments))
+    )
+  },
+
   // Saved Results
   async getResults(): Promise<PipelineExecutionResult[]> {
     const res = await fetch(`${BASE_URL}/api/results`)
@@ -126,6 +155,20 @@ export const api = {
   async getBatchJobStatus(jobId: string): Promise<BatchJobStatus> {
     const res = await fetch(`${BASE_URL}/api/batch/jobs/${encodeURIComponent(jobId)}`)
     return handleResponse<BatchJobStatus>(res)
+  },
+
+  async cancelBatchJob(jobId: string): Promise<{ job_id: string; status: string }> {
+    const res = await fetch(`${BASE_URL}/api/batch/jobs/${encodeURIComponent(jobId)}/cancel`, {
+      method: 'POST',
+    })
+    return handleResponse<{ job_id: string; status: string }>(res)
+  },
+
+  async resetBatchState(): Promise<{ status: string; message: string }> {
+    const res = await fetch(`${BASE_URL}/api/batch/reset`, {
+      method: 'POST',
+    })
+    return handleResponse<{ status: string; message: string }>(res)
   },
 
   // Evolution
@@ -218,6 +261,31 @@ export const api = {
     const a = document.createElement('a')
     a.href = url
     a.download = 'sqam_results.csv'
+    a.click()
+    window.URL.revokeObjectURL(url)
+  },
+
+  async exportPdf(
+    results?: PipelineExecutionResult[],
+    documentTitle?: string,
+    requirementsOrder?: Requirement[]
+  ): Promise<void> {
+    const res = await fetch(`${BASE_URL}/api/export/pdf`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        results,
+        document_title: documentTitle,
+        requirements_order: requirementsOrder,
+      }),
+    })
+    if (!res.ok) throw new Error('Failed to export PDF')
+    const blob = await res.blob()
+    const url = window.URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    const safeTitle = (documentTitle || 'Updated_SRS').replace(/[^a-zA-Z0-9_\-\.]/g, '_')
+    a.download = `${safeTitle}_Updated_SRS.pdf`
     a.click()
     window.URL.revokeObjectURL(url)
   },

@@ -149,13 +149,20 @@ export interface AnalysisOptions {
 
 export interface BatchJobStatus {
   job_id: string
-  status: 'queued' | 'running' | 'completed' | 'failed'
+  status: 'queued' | 'running' | 'completed' | 'failed' | 'cancelled'
   total_requirements: number
   processed_count: number
   progress_percentage: number
   current_req_id?: string | null
   results: PipelineExecutionResult[]
   error_message?: string | null
+  duration_seconds?: number | null
+  avg_time_per_req?: number | null
+  pipeline_mode?: string | null
+  judge?: string | null
+  model_name?: string | null
+  start_time?: number | null
+  completed_at?: number | null
 }
 
 export interface ProviderStatus {

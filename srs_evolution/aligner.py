@@ -205,7 +205,8 @@ class SRSParser:
                     req_id = tag_match.group(1).upper()
                     raw_header = tag_match.group(0).strip(" *:-[]()")
                 else:
-                    req_id = f"{self.doc_prefix}-{version_label}-{synthetic_index:03d}"
+                    synthetic_num = len(output_list) + 1
+                    req_id = f"{self.doc_prefix}-{version_label}-{synthetic_num:03d}"
 
                 # Clean leading markdown bullets/bold formatting
                 cleaned_text = re.sub(r"^[\*\-\s]+", "", s_clean)

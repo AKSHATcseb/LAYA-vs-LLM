@@ -82,21 +82,22 @@ export const DiffView: React.FC<DiffViewProps> = ({ original, refined, diffMarku
   const [viewMode, setViewMode] = useState<'inline' | 'split'>('inline')
 
   const tokens = diffMarkup ? parseDiffMarkup(diffMarkup) : computeNaiveWordDiff(original, refined)
+  const changeCount = tokens.filter((t) => t.type !== 'equal').length
 
   return (
-    <div className="rounded-2xl border border-slate-200/80 dark:border-slate-800/80 bg-white dark:bg-slate-900 overflow-hidden shadow-sm">
-      {/* View Mode Toolbar */}
-      <div className="flex items-center justify-between px-4 py-3 bg-slate-50/80 dark:bg-slate-800/40 border-b border-slate-100 dark:border-slate-800/60">
-        <div className="flex items-center gap-2">
-          <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+    <div className="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden shadow-2xs">
+      {/* Toolbar */}
+      <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 bg-slate-50/80 dark:bg-slate-950/60 border-b border-slate-100 dark:border-slate-800">
+        <div className="flex items-center gap-2.5">
+          <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">
             Word-Level Specification Diff
           </span>
-          <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-slate-200/60 dark:bg-slate-700/60 text-slate-600 dark:text-slate-300">
-            {tokens.filter(t => t.type !== 'equal').length} changes
+          <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-slate-200/70 dark:bg-slate-800 text-slate-600 dark:text-slate-300 tabular-nums">
+            {changeCount} {changeCount === 1 ? 'change' : 'changes'}
           </span>
         </div>
 
-        <div className="flex items-center p-0.5 rounded-xl bg-slate-200/60 dark:bg-slate-800/80 text-xs">
+        <div className="flex items-center p-0.5 rounded-xl bg-slate-200/70 dark:bg-slate-800 text-xs">
           <button
             type="button"
             onClick={() => setViewMode('inline')}
@@ -124,51 +125,67 @@ export const DiffView: React.FC<DiffViewProps> = ({ original, refined, diffMarku
         </div>
       </div>
 
-      {/* Diff Content */}
+      {/* Diff Body */}
       <div className="p-4 sm:p-5">
         {viewMode === 'inline' ? (
-          <div className="p-4 bg-slate-50/70 dark:bg-slate-950/70 rounded-xl font-mono text-[13px] leading-relaxed border border-slate-200/50 dark:border-slate-800/50">
-            {tokens.map((token, idx) => {
-              if (token.type === 'delete') {
+          <div className="space-y-2.5">
+            <div className="p-4 bg-slate-50/70 dark:bg-slate-950/60 rounded-xl text-sm leading-relaxed border border-slate-200/60 dark:border-slate-800/70">
+              {tokens.map((token, idx) => {
+                if (token.type === 'delete') {
+                  return (
+                    <span
+                      key={idx}
+                      className="inline-block bg-rose-100/90 text-rose-800 dark:bg-rose-950/70 dark:text-rose-300 line-through rounded-md px-1.5 py-0.5 mx-0.5 border border-rose-200/80 dark:border-rose-900/60 font-medium"
+                    >
+                      {token.text}
+                    </span>
+                  )
+                }
+                if (token.type === 'insert') {
+                  return (
+                    <span
+                      key={idx}
+                      className="inline-block bg-emerald-100/90 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300 rounded-md px-1.5 py-0.5 mx-0.5 border border-emerald-200/80 dark:border-emerald-900/60 font-semibold"
+                    >
+                      {token.text}
+                    </span>
+                  )
+                }
                 return (
-                  <span
-                    key={idx}
-                    className="inline-block bg-rose-100 text-rose-800 dark:bg-rose-950/70 dark:text-rose-300 line-through rounded px-1.5 py-0.5 mx-0.5 border border-rose-200 dark:border-rose-900/60 font-semibold"
-                  >
+                  <span key={idx} className="text-slate-700 dark:text-slate-200">
                     {token.text}
                   </span>
                 )
-              }
-              if (token.type === 'insert') {
-                return (
-                  <span
-                    key={idx}
-                    className="inline-block bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300 rounded px-1.5 py-0.5 mx-0.5 border border-emerald-200 dark:border-emerald-900/60 font-semibold"
-                  >
-                    {token.text}
-                  </span>
-                )
-              }
-              return <span key={idx} className="text-slate-700 dark:text-slate-300">{token.text}</span>
-            })}
+              })}
+            </div>
+            <div className="flex items-center gap-4 text-[11px] text-slate-500 dark:text-slate-400 px-1">
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-sm bg-rose-200 dark:bg-rose-900 border border-rose-300 dark:border-rose-700" />
+                Removed vague wording
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-sm bg-emerald-200 dark:bg-emerald-900 border border-emerald-300 dark:border-emerald-700" />
+                Added measurable wording
+              </span>
+            </div>
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs font-mono">
-            <div className="p-4 bg-rose-50/40 dark:bg-rose-950/20 rounded-xl border border-rose-200/60 dark:border-rose-900/40 space-y-2">
-              <div className="text-xs font-semibold text-rose-700 dark:text-rose-400 flex items-center gap-1.5 font-sans">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
+            <div className="p-4 bg-rose-50/40 dark:bg-rose-950/20 rounded-xl border border-rose-200/70 dark:border-rose-900/40 space-y-2">
+              <div className="text-xs font-semibold text-rose-700 dark:text-rose-400 flex items-center gap-1.5">
                 <span className="w-2 h-2 rounded-full bg-rose-500"></span>
                 Original Requirement (Version N)
               </div>
-              <p className="text-slate-800 dark:text-slate-200 leading-relaxed text-[13px]">
+              <p className="text-slate-800 dark:text-slate-200 leading-relaxed">
                 {original}
               </p>
             </div>
-            <div className="p-4 bg-emerald-50/40 dark:bg-emerald-950/20 rounded-xl border border-emerald-200/60 dark:border-emerald-900/40 space-y-2">
-              <div className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 flex items-center gap-1.5 font-sans">
+            <div className="p-4 bg-emerald-50/40 dark:bg-emerald-950/20 rounded-xl border border-emerald-200/70 dark:border-emerald-900/40 space-y-2">
+              <div className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 flex items-center gap-1.5">
                 <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
                 Refined Specification
               </div>
-              <p className="text-slate-900 dark:text-slate-100 leading-relaxed font-medium text-[13px]">
+              <p className="text-slate-900 dark:text-white leading-relaxed font-medium">
                 {refined}
               </p>
             </div>

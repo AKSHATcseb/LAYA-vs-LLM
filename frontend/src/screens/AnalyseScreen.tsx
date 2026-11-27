@@ -13,9 +13,12 @@ import {
   ShieldCheck,
   AlertTriangle,
   Layers,
-  Settings2,
+  SlidersHorizontal,
   FileCheck,
   RefreshCw,
+  ArrowRight,
+  CheckCircle2,
+  HelpCircle,
 } from 'lucide-react'
 import {
   PipelineExecutionResult,
@@ -24,17 +27,31 @@ import {
   SettingsState,
 } from '../types'
 import { LayerStepper } from '../components/LayerStepper'
+import { RadarChart } from '../components/RadarChart'
+import { DiffView } from '../components/DiffView'
+import { getAttributeInfo, getScoreRating, getVerdictLabel } from '../utils/qualityLabels'
 import { api } from '../api'
 
 interface AnalyseScreenProps {
   settings: SettingsState | null
 }
 
-const SAMPLE_TEMPLATES = [
+interface SampleTemplate {
+  name: string
+  subtitle: string
+  dotClass: string
+  req_id: string
+  text: string
+  domain: string
+  glossary: Record<string, string>
+  surrounding: string[]
+}
+
+const SAMPLE_TEMPLATES: SampleTemplate[] = [
   {
-    name: 'Ambiguous / Vague',
-    tag: 'Unambiguity',
-    color: 'rose',
+    name: 'Vague Timing',
+    subtitle: 'Unclear speed ("quickly")',
+    dotClass: 'bg-rose-500',
     req_id: 'REQ-NAV-01',
     text: 'The vehicle shall quickly recalculate its trajectory if an obstacle is detected in its path.',
     domain: 'Autonomous ground vehicle collision avoidance and navigation system.',
@@ -42,9 +59,9 @@ const SAMPLE_TEMPLATES = [
     surrounding: ['REQ-NAV-00: Primary LiDAR scans shall update at 20 Hz.'],
   },
   {
-    name: 'Non-Singular (Compound)',
-    tag: 'Singularity',
-    color: 'amber',
+    name: 'Bundled Requirement',
+    subtitle: 'Two actions in one sentence',
+    dotClass: 'bg-amber-500',
     req_id: 'REQ-SNS-02',
     text: 'The system shall ingest sensor readings and shall also transmit telemetry to ground control if applicable.',
     domain: 'Telemetry and sensor acquisition system for aerospace drone.',
@@ -53,8 +70,8 @@ const SAMPLE_TEMPLATES = [
   },
   {
     name: 'Subjective UI',
-    tag: 'Verifiability',
-    color: 'indigo',
+    subtitle: 'Hard to test ("intuitive")',
+    dotClass: 'bg-indigo-500',
     req_id: 'REQ-DSH-04',
     text: 'The system shall provide an intuitive dashboard displaying current train speed and brake status.',
     domain: 'High-speed locomotive driver-machine interface.',
@@ -62,9 +79,9 @@ const SAMPLE_TEMPLATES = [
     surrounding: ['REQ-DSH-01: Display shall maintain 60 fps refresh rate.'],
   },
   {
-    name: 'Clean ISO Requirement',
-    tag: 'Clean Standard',
-    color: 'emerald',
+    name: 'Well-Written Standard',
+    subtitle: 'Clear & testable',
+    dotClass: 'bg-emerald-500',
     req_id: 'REQ-CLN-05',
     text: 'The authentication server shall verify user credentials within 250 milliseconds using SHA-256.',
     domain: 'Enterprise identity and access management system.',
@@ -77,7 +94,7 @@ export const AnalyseScreen: React.FC<AnalyseScreenProps> = ({ settings }) => {
   const [text, setText] = useState(
     'The vehicle shall quickly recalculate its trajectory if an obstacle is detected in its path.'
   )
-  const [reqId, setReqId] = useState('REQ-001')
+  const [reqId, setReqId] = useState('REQ-NAV-01')
   const [comparisonMode, setComparisonMode] = useState<'compare' | 'llm' | 'laya'>('compare')
   const [layaThreshold, setLayaThreshold] = useState(0.25)
 
@@ -96,12 +113,13 @@ export const AnalyseScreen: React.FC<AnalyseScreenProps> = ({ settings }) => {
   const [layaResult, setLayaResult] = useState<PipelineExecutionResult | null>(null)
   const [singleResult, setSingleResult] = useState<PipelineExecutionResult | null>(null)
   const [copied, setCopied] = useState(false)
+  const [showDiffHighlight, setShowDiffHighlight] = useState(false)
   const [showDeepDive, setShowDeepDive] = useState(false)
   const [deepDiveTab, setDeepDiveTab] = useState<'llm' | 'laya'>('llm')
 
   const layaSupported = settings?.laya_available ?? true
 
-  const applyTemplate = (t: typeof SAMPLE_TEMPLATES[0]) => {
+  const applyTemplate = (t: SampleTemplate) => {
     setReqId(t.req_id)
     setText(t.text)
     setDomainSummary(t.domain)
@@ -125,7 +143,7 @@ export const AnalyseScreen: React.FC<AnalyseScreenProps> = ({ settings }) => {
 
   const handleAnalyse = async () => {
     if (!text.trim()) {
-      setError('Please enter a software requirement statement to analyze.')
+      setError('Please enter a software requirement sentence to analyze.')
       return
     }
 
@@ -204,85 +222,106 @@ export const AnalyseScreen: React.FC<AnalyseScreenProps> = ({ settings }) => {
   }
 
   // Active result for summary view
-  const primaryResult = llmResult || singleResult
-  const qualityScore = primaryResult?.layer1_result?.overall_quality_score ?? 100
+  const primaryResult = llmResult || singleResult || layaResult
+  const qualityScore = primaryResult?.layer1_result?.overall_quality_score ?? 10
+  const scoreInfo = getScoreRating(qualityScore)
   const initialDefects = primaryResult?.layer1_result?.shortcomings ?? []
+  const retainedDefects = primaryResult?.layer2_result?.retained_defects ?? initialDefects
   const hasDefects = initialDefects.length > 0
   const refinedText = primaryResult?.layer3_result?.refined_text || primaryResult?.requirement.text
+  const attributeScores = primaryResult?.layer1_result?.attribute_scores ?? []
 
   // L2 and L4 comparisons
   const llmL2Retained = llmResult?.layer2_result?.retained_defects.length ?? 0
   const layaL2Retained = layaResult?.layer2_result?.retained_defects.length ?? 0
-  const llmL4Valid = llmResult?.layer4_result?.is_valid ?? false
-  const layaL4Valid = layaResult?.layer4_result?.is_valid ?? false
+  const llmL4Verdict = getVerdictLabel(llmResult?.layer4_result?.verdict)
+  const layaL4Verdict = getVerdictLabel(layaResult?.layer4_result?.verdict)
 
   const llmTime = llmResult?.execution_time_seconds ?? 0
   const layaTime = layaResult?.execution_time_seconds ?? 0
   const speedup = llmTime > 0 && layaTime > 0 ? (llmTime / layaTime).toFixed(1) : null
 
   return (
-    <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
-      {/* Friendly Hero Banner */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white flex items-center gap-2">
-            <Sparkles className="w-6 h-6 text-teal-600 dark:text-teal-400" />
-            Requirement Quality Lab
+    <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-7">
+      {/* Clean Hero Header */}
+      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+        <div className="space-y-1">
+          <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 border border-teal-200/70 dark:border-teal-800/60">
+            <Sparkles className="w-3 h-3" />
+            ISO 29148 Requirement Assistant
+          </div>
+          <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-white">
+            Check &amp; Improve a Requirement
           </h1>
-          <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
-            Compare how Pure LLM and Hybrid LAYA detect defects, audit solutions, and improve requirements.
+          <p className="text-sm text-slate-500 dark:text-slate-400 max-w-2xl">
+            Paste any requirement below to spot vague wording, verify if issues are real, get a cleaner rewrite, and compare Pure LLM vs. Hybrid LAYA speed.
           </p>
         </div>
 
-        {/* Quick Sample Selector */}
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider mr-1">
-            Try Examples:
+        {/* Quick Examples */}
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-[11px] font-semibold text-slate-400 dark:text-slate-500 mr-0.5">
+            Try sample:
           </span>
-          {SAMPLE_TEMPLATES.map((tpl) => (
-            <button
-              key={tpl.name}
-              type="button"
-              onClick={() => applyTemplate(tpl)}
-              className="px-2.5 py-1 text-xs font-medium rounded-lg bg-white hover:bg-teal-50/60 dark:bg-slate-800 dark:hover:bg-slate-700/80 text-slate-700 dark:text-slate-200 border border-slate-200/80 dark:border-slate-700 shadow-2xs hover:border-teal-300 transition-all flex items-center gap-1.5"
-            >
-              <span className={`w-1.5 h-1.5 rounded-full bg-${tpl.color}-500`} />
-              {tpl.name}
-            </button>
-          ))}
+          {SAMPLE_TEMPLATES.map((tpl) => {
+            const isActive = text.trim() === tpl.text.trim()
+            return (
+              <button
+                key={tpl.name}
+                type="button"
+                onClick={() => applyTemplate(tpl)}
+                title={tpl.subtitle}
+                className={`px-3 py-1.5 text-xs font-medium rounded-xl border transition-all flex items-center gap-2 ${
+                  isActive
+                    ? 'bg-teal-50/90 dark:bg-teal-950/50 text-teal-800 dark:text-teal-200 border-teal-300 dark:border-teal-700 shadow-2xs'
+                    : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200/80 dark:border-slate-800 hover:border-teal-300 dark:hover:border-teal-700 hover:bg-slate-50 dark:hover:bg-slate-800/80'
+                }`}
+              >
+                <span className={`w-2 h-2 rounded-full ${tpl.dotClass}`} />
+                {tpl.name}
+              </button>
+            )
+          })}
         </div>
       </div>
 
-      {/* Main Clean Input Box */}
-      <div className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm p-5 space-y-4">
-        {/* Text Area */}
-        <div className="space-y-1.5">
-          <div className="flex items-center justify-between">
-            <label className="text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
-              Software Requirement Statement
+      {/* Main Input Card */}
+      <div className="surface-card p-5 sm:p-6 space-y-5 shadow-sm">
+        <div className="space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <label
+              htmlFor="requirement-input"
+              className="text-xs font-semibold text-slate-700 dark:text-slate-200 flex items-center gap-2"
+            >
+              Requirement Statement
+              <span className="font-mono text-[11px] px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400">
+                {reqId || 'REQ-001'}
+              </span>
             </label>
-            <span className="text-[11px] text-slate-400">
-              {text.length} characters
+            <span className="text-[11px] text-slate-400 tabular-nums">
+              {text.trim() ? `${text.trim().split(/\s+/).length} words` : '0 words'} · {text.length} chars
             </span>
           </div>
+
           <textarea
+            id="requirement-input"
             value={text}
             onChange={(e) => setText(e.target.value)}
             rows={3}
-            className="w-full p-3.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-950/50 text-[13px] font-mono leading-relaxed text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-teal-500/30 focus:border-teal-500 transition shadow-2xs"
-            placeholder="e.g. The vehicle shall quickly recalculate its trajectory if an obstacle is detected in its path..."
+            className="w-full p-4 rounded-xl border border-slate-200/90 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-950/60 text-[15px] leading-relaxed text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-teal-500/30 focus:border-teal-500 transition"
+            placeholder="e.g. The system shall respond quickly when a user clicks submit..."
           />
         </div>
 
-        {/* Pipeline Mode Switch & Run Button */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pt-1">
-          {/* Mode Selector */}
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs font-semibold text-slate-600 dark:text-slate-300 flex items-center gap-1.5">
+        {/* Controls Bar */}
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pt-1">
+          {/* Simple Mode Picker */}
+          <div className="flex flex-wrap items-center gap-2.5">
+            <span className="text-xs font-medium text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
               <Scale className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
-              Mode:
+              Engine:
             </span>
-            <div className="inline-flex rounded-xl bg-slate-100 dark:bg-slate-800 p-0.5 border border-slate-200/80 dark:border-slate-700 shadow-2xs">
+            <div className="inline-flex flex-wrap rounded-xl bg-slate-100 dark:bg-slate-800/80 p-1 border border-slate-200/70 dark:border-slate-700/70 gap-0.5">
               <button
                 type="button"
                 onClick={() => setComparisonMode('compare')}
@@ -293,7 +332,7 @@ export const AnalyseScreen: React.FC<AnalyseScreenProps> = ({ settings }) => {
                 }`}
               >
                 <Zap className="w-3 h-3 text-amber-500 fill-amber-500" />
-                Side-by-Side (LLM vs LAYA)
+                Compare Both (LLM vs LAYA)
               </button>
               <button
                 type="button"
@@ -304,7 +343,7 @@ export const AnalyseScreen: React.FC<AnalyseScreenProps> = ({ settings }) => {
                     : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
                 }`}
               >
-                Pure LLM Only
+                Pure LLM
               </button>
               <button
                 type="button"
@@ -315,64 +354,73 @@ export const AnalyseScreen: React.FC<AnalyseScreenProps> = ({ settings }) => {
                     : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
                 }`}
               >
-                Hybrid LAYA Only
+                Hybrid LAYA
               </button>
             </div>
           </div>
 
-          {/* Action Button */}
-          <div className="flex items-center gap-2">
+          {/* Right Actions */}
+          <div className="flex items-center gap-2.5">
             <button
               type="button"
               onClick={() => setShowAdvanced(!showAdvanced)}
-              className="px-3 py-2 text-xs font-medium rounded-xl text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition flex items-center gap-1.5"
+              className={`px-3.5 py-2 text-xs font-medium rounded-xl border transition flex items-center gap-1.5 ${
+                showAdvanced
+                  ? 'bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white border-slate-300 dark:border-slate-700'
+                  : 'text-slate-600 dark:text-slate-300 border-slate-200/80 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/60'
+              }`}
             >
-              <Settings2 className="w-3.5 h-3.5" />
-              {showAdvanced ? 'Hide Options' : 'Options'}
-              {showAdvanced ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
+              <SlidersHorizontal className="w-3.5 h-3.5" />
+              {showAdvanced ? 'Hide Context' : 'Add Project Context'}
+              {showAdvanced ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
             </button>
 
             <button
               type="button"
               disabled={isLoading}
               onClick={handleAnalyse}
-              className="inline-flex items-center justify-center gap-2 px-6 py-2.5 text-xs font-semibold text-white bg-gradient-to-r from-teal-600 to-cyan-600 hover:from-teal-500 hover:to-cyan-500 rounded-xl shadow-md shadow-teal-500/25 hover:shadow-lg transition-all duration-150 active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed"
+              className="inline-flex items-center justify-center gap-2 px-6 py-2.5 text-xs font-semibold text-white bg-gradient-to-r from-teal-600 to-cyan-600 hover:from-teal-500 hover:to-cyan-500 rounded-xl shadow-md shadow-teal-500/20 hover:shadow-lg transition-all duration-150 active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {isLoading ? (
                 <>
                   <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                  Running Analysis...
+                  Checking Quality...
                 </>
               ) : (
                 <>
                   <Play className="w-3.5 h-3.5 fill-white" />
-                  {comparisonMode === 'compare' ? 'Compare Pipelines' : 'Analyze Quality'}
+                  {comparisonMode === 'compare' ? 'Compare Both Engines' : 'Check Requirement'}
                 </>
               )}
             </button>
           </div>
         </div>
 
-        {/* Optional Collapsed Settings & Context */}
+        {/* Collapsible Context & Sensitivity */}
         {showAdvanced && (
-          <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-3.5 animate-fade-in text-xs">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="pt-4 border-t border-slate-100 dark:border-slate-800 space-y-4 animate-fade-in text-xs">
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Optional: Give the analyzer background about your project so it won&apos;t flag valid industry terms as mistakes.
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-slate-500 dark:text-slate-400 font-medium mb-1">
+                <label className="block text-slate-600 dark:text-slate-300 font-semibold mb-1.5">
                   Requirement ID
                 </label>
                 <input
                   type="text"
                   value={reqId}
                   onChange={(e) => setReqId(e.target.value)}
-                  className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-800/50 font-mono text-xs"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/60 dark:bg-slate-950/60 font-mono text-xs"
                 />
               </div>
 
               <div>
-                <label className="block text-slate-500 dark:text-slate-400 font-medium mb-1 flex items-center justify-between">
-                  <span>LAYA Probability Threshold (τ)</span>
-                  <span className="font-mono text-teal-600 font-bold">{layaThreshold}</span>
+                <label className="block text-slate-600 dark:text-slate-300 font-semibold mb-1.5 flex items-center justify-between">
+                  <span>LAYA Strictness Threshold (τ)</span>
+                  <span className="font-mono text-teal-600 dark:text-teal-400 font-bold">
+                    {layaThreshold.toFixed(2)}
+                  </span>
                 </label>
                 <input
                   type="range"
@@ -383,42 +431,47 @@ export const AnalyseScreen: React.FC<AnalyseScreenProps> = ({ settings }) => {
                   onChange={(e) => setLayaThreshold(parseFloat(e.target.value))}
                   className="w-full"
                 />
+                <div className="flex justify-between text-[10px] text-slate-400 mt-1">
+                  <span>0.10 (Catch more issues)</span>
+                  <span>0.80 (Only high-confidence)</span>
+                </div>
               </div>
             </div>
 
             <div>
-              <label className="block text-slate-500 dark:text-slate-400 font-medium mb-1">
-                Domain Technical Scope (Prevents False Positives)
+              <label className="block text-slate-600 dark:text-slate-300 font-semibold mb-1.5">
+                System / Domain Description
               </label>
               <input
                 type="text"
                 value={domainSummary}
                 onChange={(e) => setDomainSummary(e.target.value)}
-                className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-800/50 text-xs"
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/60 dark:bg-slate-950/60 text-xs"
+                placeholder="e.g. Medical infusion pump control software..."
               />
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-slate-500 dark:text-slate-400 font-medium mb-1">
-                  Project Glossary (Term: Definition)
+                <label className="block text-slate-600 dark:text-slate-300 font-semibold mb-1.5">
+                  Project Glossary <span className="font-normal text-slate-400">(Term: Definition)</span>
                 </label>
                 <textarea
                   value={glossaryText}
                   onChange={(e) => setGlossaryText(e.target.value)}
                   rows={2}
-                  className="w-full p-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-800/50 font-mono text-[11px]"
+                  className="w-full p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/60 dark:bg-slate-950/60 text-xs"
                 />
               </div>
               <div>
-                <label className="block text-slate-500 dark:text-slate-400 font-medium mb-1">
-                  Surrounding Requirements (Neighbors)
+                <label className="block text-slate-600 dark:text-slate-300 font-semibold mb-1.5">
+                  Nearby Requirements <span className="font-normal text-slate-400">(for context)</span>
                 </label>
                 <textarea
                   value={surroundingText}
                   onChange={(e) => setSurroundingText(e.target.value)}
                   rows={2}
-                  className="w-full p-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-800/50 font-mono text-[11px]"
+                  className="w-full p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/60 dark:bg-slate-950/60 text-xs"
                 />
               </div>
             </div>
@@ -428,307 +481,452 @@ export const AnalyseScreen: React.FC<AnalyseScreenProps> = ({ settings }) => {
 
       {/* Error Banner */}
       {error && (
-        <div className="p-4 bg-rose-50 dark:bg-rose-950/40 rounded-2xl border border-rose-200 dark:border-rose-900/60 flex items-start gap-3 text-rose-800 dark:text-rose-300 text-xs animate-shake">
+        <div className="p-4 bg-rose-50 dark:bg-rose-950/40 rounded-2xl border border-rose-200 dark:border-rose-900/60 flex items-start gap-3 text-rose-800 dark:text-rose-200 text-xs">
           <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-500" />
           <div>
-            <span className="font-bold">Execution Error: </span>
+            <span className="font-bold">Could not complete check: </span>
             {error}
           </div>
         </div>
       )}
 
       {/* Results Section */}
-      {(primaryResult || layaResult) && (
+      {(primaryResult || layaResult) && primaryResult && (
         <div className="space-y-6 animate-fade-in">
-          {/* 1. Quality Verdict Banner */}
-          <div className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-sm">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div className="flex items-center gap-3.5">
+          {/* 1. Plain-Language Executive Summary */}
+          <div className="surface-card p-6 space-y-5">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+              <div className="flex items-start sm:items-center gap-4">
+                {/* Score Pill */}
                 <div
-                  className={`w-11 h-11 rounded-2xl flex items-center justify-center font-bold text-lg ${
-                    hasDefects
-                      ? 'bg-rose-50 text-rose-600 dark:bg-rose-950/50 dark:text-rose-400 border border-rose-200 dark:border-rose-900'
-                      : 'bg-emerald-50 text-emerald-600 dark:bg-emerald-950/50 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-900'
+                  className={`w-16 h-16 rounded-2xl flex flex-col items-center justify-center shrink-0 border ${
+                    scoreInfo.tone === 'emerald'
+                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800/60'
+                      : scoreInfo.tone === 'amber'
+                      ? 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800/60'
+                      : 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/50 dark:text-rose-300 dark:border-rose-800/60'
                   }`}
                 >
-                  {hasDefects ? <AlertTriangle className="w-5 h-5" /> : <ShieldCheck className="w-5 h-5" />}
+                  <span className="font-display text-xl font-extrabold leading-none tabular-nums">
+                    {qualityScore.toFixed(1)}
+                  </span>
+                  <span className="text-[10px] font-semibold opacity-75 mt-0.5">/ 10</span>
                 </div>
-                <div>
-                  <div className="flex items-center gap-2">
-                    <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                      {hasDefects ? 'Quality Shortcomings Detected' : 'ISO 29148 Compliant'}
-                    </h3>
+
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white">
+                      {hasDefects
+                        ? `${initialDefects.length} Quality Issue${initialDefects.length > 1 ? 's' : ''} Found`
+                        : 'Clear & Well-Written Requirement'}
+                    </h2>
                     <span
-                      className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full ${
-                        hasDefects
-                          ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
-                          : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                      className={`text-[11px] font-semibold px-2.5 py-0.5 rounded-full ${
+                        scoreInfo.tone === 'emerald'
+                          ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300'
+                          : scoreInfo.tone === 'amber'
+                          ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300'
+                          : 'bg-rose-100 text-rose-800 dark:bg-rose-950/70 dark:text-rose-300'
                       }`}
                     >
-                      Score: {qualityScore.toFixed(0)} / 100
+                      Rating: {scoreInfo.label}
                     </span>
                   </div>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300">
                     {hasDefects
-                      ? `${initialDefects.length} defect candidate(s) identified. See comparative pipeline resolutions below.`
-                      : 'Requirement conforms to ISO/IEC/IEEE 29148 unicity, verifiability, and clarity rules.'}
+                      ? `${retainedDefects.length} of ${initialDefects.length} flagged issue(s) confirmed real after checking your project context. ${scoreInfo.summary}`
+                      : scoreInfo.summary}
                   </p>
                 </div>
               </div>
 
-              {speedup && (
-                <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-teal-50 dark:bg-teal-950/40 border border-teal-200/80 dark:border-teal-800/60 text-teal-800 dark:text-teal-300 text-xs font-semibold">
-                  <Zap className="w-4 h-4 text-teal-600" />
-                  <span>Hybrid LAYA is {speedup}x faster</span>
-                </div>
-              )}
+              {/* Speed / Time Pill */}
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {speedup ? (
+                  <div className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-teal-50 dark:bg-teal-950/50 border border-teal-200/80 dark:border-teal-800/60 text-teal-800 dark:text-teal-200 text-xs font-semibold">
+                    <Zap className="w-4 h-4 text-teal-600 dark:text-teal-400" />
+                    <span>LAYA ran {speedup}x faster</span>
+                  </div>
+                ) : (
+                  <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-xs font-medium">
+                    <Clock className="w-3.5 h-3.5 text-teal-600" />
+                    Completed in {primaryResult.execution_time_seconds.toFixed(2)}s
+                  </div>
+                )}
+              </div>
             </div>
 
-            {/* List of Detected Defect Badges */}
+            {/* Plain-English Issue Cards */}
             {hasDefects && (
-              <div className="mt-4 pt-4 border-t border-slate-100 dark:border-slate-800 flex flex-wrap gap-2">
-                {initialDefects.map((d, idx) => (
-                  <div
-                    key={idx}
-                    className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700 text-xs"
-                  >
-                    <span className="font-semibold text-rose-600 dark:text-rose-400">
-                      {d.attribute}:
-                    </span>
-                    <span className="font-mono bg-white dark:bg-slate-900 px-1.5 py-0.5 rounded border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200">
-                      "{d.problematic_excerpt}"
-                    </span>
-                    <span className="text-slate-500 dark:text-slate-400 text-[11px]">
-                      {d.explanation}
-                    </span>
-                  </div>
-                ))}
+              <div className="pt-4 border-t border-slate-100 dark:border-slate-800 grid grid-cols-1 md:grid-cols-2 gap-3">
+                {initialDefects.map((d, idx) => {
+                  const attrInfo = getAttributeInfo(d.attribute)
+                  const isConfirmed = retainedDefects.some((r) => r.defect_id === d.defect_id)
+                  return (
+                    <div
+                      key={idx}
+                      className="p-4 rounded-xl bg-slate-50/80 dark:bg-slate-950/50 border border-slate-200/80 dark:border-slate-800 space-y-2"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <AlertTriangle className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                          <span className="text-xs font-bold text-slate-900 dark:text-white">
+                            {attrInfo.friendlyName}
+                          </span>
+                          <span className="text-[10px] text-slate-400 font-medium">
+                            ({attrInfo.technicalName})
+                          </span>
+                        </div>
+                        <span
+                          className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${
+                            isConfirmed
+                              ? 'bg-rose-100 text-rose-700 dark:bg-rose-950/70 dark:text-rose-300'
+                              : 'bg-slate-200 text-slate-600 dark:bg-slate-800 dark:text-slate-400'
+                          }`}
+                        >
+                          {isConfirmed ? 'Confirmed Issue' : 'False Alarm Filtered'}
+                        </span>
+                      </div>
+                      <div className="text-xs text-slate-700 dark:text-slate-200">
+                        Flagged phrase:{' '}
+                        <span className="font-semibold px-1.5 py-0.5 rounded bg-rose-100/80 dark:bg-rose-950/60 text-rose-800 dark:text-rose-200">
+                          &ldquo;{d.problematic_excerpt}&rdquo;
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                        {d.explanation}
+                      </p>
+                    </div>
+                  )
+                })}
               </div>
             )}
           </div>
 
-          {/* 2. Side-by-Side Pipeline Comparison Card */}
-          {llmResult && layaResult && (
-            <div className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-sm space-y-4">
-              <div className="flex items-center justify-between">
-                <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                  <Scale className="w-4 h-4 text-teal-600" />
-                  Pipeline Comparison: Pure LLM vs Hybrid LAYA
-                </h3>
-                <span className="text-[11px] text-slate-400">
-                  Direct stage-by-stage behavioral audit
-                </span>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {/* Pure LLM Card */}
-                <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-50/50 dark:bg-slate-800/30 space-y-3">
-                  <div className="flex items-center justify-between pb-2 border-b border-slate-200/60 dark:border-slate-700/60">
-                    <span className="font-bold text-xs text-slate-900 dark:text-white flex items-center gap-1.5">
-                      <span className="w-2 h-2 rounded-full bg-blue-500" />
-                      Pure LLM Pipeline
-                    </span>
-                    <span className="text-[11px] font-mono text-slate-500 flex items-center gap-1">
-                      <Clock className="w-3 h-3" />
-                      {llmTime.toFixed(2)}s
-                    </span>
-                  </div>
-
-                  <div className="space-y-2 text-xs">
-                    <div>
-                      <span className="font-semibold text-slate-500 text-[11px] uppercase tracking-wider block">
-                        Stage 2: Defect Reasoning
-                      </span>
-                      <p className="mt-0.5 text-slate-700 dark:text-slate-300">
-                        {llmL2Retained > 0
-                          ? `Retained ${llmL2Retained} candidate defect(s) via generative chain-of-thought reasoning.`
-                          : 'Filtered all candidates as non-defective within context.'}
-                      </p>
-                    </div>
-
-                    <div>
-                      <span className="font-semibold text-slate-500 text-[11px] uppercase tracking-wider block">
-                        Stage 4: Solution Validation
-                      </span>
-                      <div className="mt-0.5 flex items-center gap-1.5">
-                        <span
-                          className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider ${
-                            llmL4Valid
-                              ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
-                              : 'bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300'
-                          }`}
-                        >
-                          {llmL4Valid ? 'Passed (Validated)' : 'Flagged Issues'}
-                        </span>
-                        <span className="text-slate-600 dark:text-slate-400 text-[11px]">
-                          Audit via generative validator prompt
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Hybrid LAYA Card */}
-                <div className="p-4 rounded-xl border border-teal-200 dark:border-teal-900/60 bg-teal-50/30 dark:bg-teal-950/20 space-y-3">
-                  <div className="flex items-center justify-between pb-2 border-b border-teal-200/60 dark:border-teal-800/40">
-                    <span className="font-bold text-xs text-teal-900 dark:text-teal-200 flex items-center gap-1.5">
-                      <span className="w-2 h-2 rounded-full bg-teal-500" />
-                      Hybrid LAYA Pipeline
-                    </span>
-                    <span className="text-[11px] font-mono text-teal-700 dark:text-teal-400 flex items-center gap-1">
-                      <Clock className="w-3 h-3" />
-                      {layaTime.toFixed(2)}s
-                    </span>
-                  </div>
-
-                  <div className="space-y-2 text-xs">
-                    <div>
-                      <span className="font-semibold text-teal-800 dark:text-teal-300 text-[11px] uppercase tracking-wider block">
-                        Stage 2: Defect Reasoning
-                      </span>
-                      <p className="mt-0.5 text-slate-700 dark:text-slate-300">
-                        {layaL2Retained > 0
-                          ? `Retained ${layaL2Retained} defect(s) using local discriminator classification (threshold τ=${layaThreshold}).`
-                          : `Discarded candidates below probability threshold (τ=${layaThreshold}).`}
-                      </p>
-                    </div>
-
-                    <div>
-                      <span className="font-semibold text-teal-800 dark:text-teal-300 text-[11px] uppercase tracking-wider block">
-                        Stage 4: Solution Validation
-                      </span>
-                      <div className="mt-0.5 flex items-center gap-1.5">
-                        <span
-                          className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider ${
-                            layaL4Valid
-                              ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
-                              : 'bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300'
-                          }`}
-                        >
-                          {layaL4Valid ? 'Passed (Concordant)' : 'Requires Review'}
-                        </span>
-                        <span className="text-slate-600 dark:text-slate-400 text-[11px]">
-                          Audit via non-autoregressive discriminator
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* Comparison Takeaway Pill */}
-              <div className="p-3 bg-slate-50 dark:bg-slate-800/60 rounded-xl text-xs text-slate-600 dark:text-slate-300 flex items-center gap-2">
-                <span className="font-bold text-slate-700 dark:text-slate-200">Verdict:</span>
-                {llmL2Retained === layaL2Retained ? (
-                  <span>
-                    Both pipelines concurred at Stage 2 on defect retention. LAYA achieved this with{' '}
-                    <strong className="text-teal-600 dark:text-teal-400">{speedup}x lower latency</strong> without invoking a generative LLM for Layer 2 & 4.
-                  </span>
-                ) : (
-                  <span>
-                    Divergence detected at Stage 2: Pure LLM retained {llmL2Retained} candidate(s), while LAYA discriminator retained {layaL2Retained}.
-                  </span>
-                )}
-              </div>
-            </div>
-          )}
-
-          {/* 3. Surgical Rewrite (Before & After) */}
+          {/* 2. Improved Requirement (Before -> After) */}
           {hasDefects && refinedText && (
-            <div className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-sm space-y-4">
-              <div className="flex items-center justify-between">
-                <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                  <FileCheck className="w-4 h-4 text-emerald-600" />
-                  Suggested Surgical Rewrite
-                </h3>
-                <button
-                  type="button"
-                  onClick={() => copyRewrite(refinedText)}
-                  className="flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 transition"
-                >
-                  {copied ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
-                  {copied ? 'Copied!' : 'Copy Rewrite'}
-                </button>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs font-mono">
-                {/* Original */}
-                <div className="p-3.5 rounded-xl border border-rose-200/70 dark:border-rose-900/40 bg-rose-50/40 dark:bg-rose-950/20 space-y-1">
-                  <span className="text-[10px] uppercase font-bold text-rose-600 dark:text-rose-400 block font-sans">
-                    Original Statement (Flawed)
-                  </span>
-                  <p className="text-slate-800 dark:text-slate-200 leading-relaxed">
-                    {text}
+            <div className="surface-card p-6 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h3 className="font-display text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                    <FileCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                    Suggested Improvement
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                    Fixes the vague or bundled wording while keeping your original system behavior intact.
                   </p>
                 </div>
-
-                {/* Improved */}
-                <div className="p-3.5 rounded-xl border border-emerald-200/70 dark:border-emerald-900/40 bg-emerald-50/40 dark:bg-emerald-950/20 space-y-1">
-                  <span className="text-[10px] uppercase font-bold text-emerald-600 dark:text-emerald-400 block font-sans">
-                    Refined Statement (ISO 29148 Compliant)
-                  </span>
-                  <p className="text-slate-800 dark:text-slate-200 leading-relaxed font-semibold">
-                    {refinedText}
-                  </p>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowDiffHighlight(!showDiffHighlight)}
+                    className="px-3 py-1.5 rounded-xl text-xs font-medium text-slate-600 dark:text-slate-300 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 transition"
+                  >
+                    {showDiffHighlight ? 'Show Clean Side-by-Side' : 'Highlight Exact Changes'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => copyRewrite(refinedText)}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-semibold text-teal-700 dark:text-teal-300 bg-teal-50 dark:bg-teal-950/50 hover:bg-teal-100 dark:hover:bg-teal-900/50 border border-teal-200/80 dark:border-teal-800/60 transition"
+                  >
+                    {copied ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
+                    {copied ? 'Copied!' : 'Copy Improved Text'}
+                  </button>
                 </div>
               </div>
 
-              {primaryResult?.layer3_result?.changes_made && primaryResult.layer3_result.changes_made.length > 0 && (
-                <div className="text-xs text-slate-500 dark:text-slate-400 space-y-1">
-                  <span className="font-semibold text-slate-600 dark:text-slate-300">Changes Made:</span>
-                  <ul className="list-disc list-inside space-y-0.5">
-                    {primaryResult.layer3_result.changes_made.map((ch, i) => (
-                      <li key={i}>{ch}</li>
-                    ))}
-                  </ul>
+              {showDiffHighlight ? (
+                <DiffView
+                  original={text}
+                  refined={refinedText}
+                  diffMarkup={primaryResult.layer5_result?.diff?.diff_markup}
+                />
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div className="p-4 rounded-xl border border-rose-200/70 dark:border-rose-900/40 bg-rose-50/35 dark:bg-rose-950/15 space-y-1.5">
+                    <span className="text-[11px] font-semibold text-rose-700 dark:text-rose-400 flex items-center gap-1.5">
+                      <span className="w-1.5 h-1.5 rounded-full bg-rose-500" />
+                      Original (Needs Polish)
+                    </span>
+                    <p className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
+                      {text}
+                    </p>
+                  </div>
+
+                  <div className="p-4 rounded-xl border border-emerald-200/80 dark:border-emerald-900/50 bg-emerald-50/40 dark:bg-emerald-950/20 space-y-1.5">
+                    <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 flex items-center gap-1.5">
+                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                      Improved (Clear &amp; Testable)
+                    </span>
+                    <p className="text-sm text-slate-900 dark:text-white leading-relaxed font-medium">
+                      {refinedText}
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              {primaryResult.layer3_result?.changes_made && primaryResult.layer3_result.changes_made.length > 0 && (
+                <div className="pt-2 flex flex-wrap items-center gap-2 text-xs">
+                  <span className="font-semibold text-slate-600 dark:text-slate-300 mr-1">What changed:</span>
+                  {primaryResult.layer3_result.changes_made.map((ch, i) => (
+                    <span
+                      key={i}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800/80 text-slate-700 dark:text-slate-300"
+                    >
+                      <ArrowRight className="w-3 h-3 text-teal-500 shrink-0" />
+                      {ch}
+                    </span>
+                  ))}
                 </div>
               )}
             </div>
           )}
 
-          {/* 4. Deep Dive: 5-Layer ISO 29148 Inspector (Collapsible) */}
-          <div className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden shadow-sm">
+          {/* 3. Simple Side-by-Side Comparison: Pure LLM vs Hybrid LAYA */}
+          {llmResult && layaResult && (
+            <div className="surface-card p-6 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                  <h3 className="font-display text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                    <Scale className="w-4 h-4 text-teal-600 dark:text-teal-400" />
+                    Pure LLM vs. Hybrid LAYA — Simple Comparison
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                    Pure LLM asks a large cloud AI at every step. Hybrid LAYA uses a fast local checker for filtering and safety verification.
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {/* Pure LLM Card */}
+                <div className="p-4 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/50 space-y-3">
+                  <div className="flex items-center justify-between pb-2.5 border-b border-slate-200/70 dark:border-slate-800">
+                    <div className="flex items-center gap-2">
+                      <span className="w-2.5 h-2.5 rounded-full bg-blue-500" />
+                      <span className="font-semibold text-sm text-slate-900 dark:text-white">Pure LLM</span>
+                      <span className="text-[10px] px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300 font-medium">
+                        Full Cloud AI
+                      </span>
+                    </div>
+                    <span className="text-xs font-mono font-semibold text-slate-600 dark:text-slate-300 flex items-center gap-1">
+                      <Clock className="w-3.5 h-3.5 text-blue-500" />
+                      {llmTime.toFixed(2)}s
+                    </span>
+                  </div>
+
+                  <div className="space-y-2.5 text-xs">
+                    <div className="flex items-start justify-between gap-3">
+                      <span className="text-slate-500 dark:text-slate-400">False-Alarm Filter:</span>
+                      <span className="font-medium text-slate-800 dark:text-slate-200 text-right">
+                        {llmL2Retained > 0
+                          ? `Confirmed ${llmL2Retained} real issue${llmL2Retained > 1 ? 's' : ''}`
+                          : 'No real issues left'}
+                      </span>
+                    </div>
+                    <div className="flex items-start justify-between gap-3">
+                      <span className="text-slate-500 dark:text-slate-400">Final Safety Check:</span>
+                      <span
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold ${
+                          llmL4Verdict.isPositive
+                            ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300'
+                            : 'bg-rose-100 text-rose-800 dark:bg-rose-950/70 dark:text-rose-300'
+                        }`}
+                      >
+                        {llmL4Verdict.label}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 pt-1">
+                      Uses step-by-step AI text reasoning to verify context and check the rewrite.
+                    </p>
+                  </div>
+                </div>
+
+                {/* Hybrid LAYA Card */}
+                <div className="p-4 rounded-xl border border-teal-200/80 dark:border-teal-900/60 bg-teal-50/35 dark:bg-teal-950/20 space-y-3">
+                  <div className="flex items-center justify-between pb-2.5 border-b border-teal-200/60 dark:border-teal-800/40">
+                    <div className="flex items-center gap-2">
+                      <span className="w-2.5 h-2.5 rounded-full bg-teal-500" />
+                      <span className="font-semibold text-sm text-teal-950 dark:text-teal-100">Hybrid LAYA</span>
+                      <span className="text-[10px] px-2 py-0.5 rounded-full bg-teal-100 text-teal-800 dark:bg-teal-950/80 dark:text-teal-300 font-medium">
+                        Fast Local Verifier
+                      </span>
+                    </div>
+                    <span className="text-xs font-mono font-semibold text-teal-700 dark:text-teal-300 flex items-center gap-1">
+                      <Clock className="w-3.5 h-3.5 text-teal-600" />
+                      {layaTime.toFixed(2)}s
+                    </span>
+                  </div>
+
+                  <div className="space-y-2.5 text-xs">
+                    <div className="flex items-start justify-between gap-3">
+                      <span className="text-slate-500 dark:text-slate-400">False-Alarm Filter:</span>
+                      <span className="font-medium text-slate-800 dark:text-slate-200 text-right">
+                        {layaL2Retained > 0
+                          ? `Confirmed ${layaL2Retained} issue${layaL2Retained > 1 ? 's' : ''} (τ=${layaThreshold})`
+                          : `Filtered below ${layaThreshold} confidence`}
+                      </span>
+                    </div>
+                    <div className="flex items-start justify-between gap-3">
+                      <span className="text-slate-500 dark:text-slate-400">Final Safety Check:</span>
+                      <span
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold ${
+                          layaL4Verdict.isPositive
+                            ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300'
+                            : 'bg-rose-100 text-rose-800 dark:bg-rose-950/70 dark:text-rose-300'
+                        }`}
+                      >
+                        {layaL4Verdict.label}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 pt-1">
+                      Skips extra LLM API calls for filtering &amp; safety checks using a fast local model.
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              {/* Bottom Line */}
+              <div className="p-3.5 rounded-xl bg-slate-100/70 dark:bg-slate-800/50 text-xs text-slate-700 dark:text-slate-300 flex items-center gap-2.5">
+                <CheckCircle2 className="w-4 h-4 text-teal-600 dark:text-teal-400 shrink-0" />
+                <div>
+                  <span className="font-semibold text-slate-900 dark:text-white">Bottom Line: </span>
+                  {llmL2Retained === layaL2Retained ? (
+                    <span>
+                      Both engines agreed on the issues found. Hybrid LAYA finished{' '}
+                      <strong className="text-teal-700 dark:text-teal-300">{speedup}x faster</strong> without needing extra LLM API calls.
+                    </span>
+                  ) : (
+                    <span>
+                      Pure LLM kept {llmL2Retained} issue(s) while LAYA kept {layaL2Retained} at strictness τ={layaThreshold}. Lower τ in &ldquo;Add Project Context&rdquo; if you want LAYA to be more sensitive.
+                    </span>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* 4. Simple 7-Check Quality Breakdown */}
+          {attributeScores.length > 0 && (
+            <div className="surface-card p-6 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                  <h3 className="font-display text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                    <ShieldCheck className="w-4 h-4 text-teal-600 dark:text-teal-400" />
+                    7 Quality Checks at a Glance
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                    How well your original requirement scores across the 7 ISO 29148 rules (out of 10).
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
+                <div className="lg:col-span-5 flex justify-center p-4 rounded-2xl bg-slate-50/70 dark:bg-slate-950/40 border border-slate-200/70 dark:border-slate-800/70">
+                  <RadarChart scores={attributeScores} size={270} />
+                </div>
+
+                <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {attributeScores.map((item) => {
+                    const info = getAttributeInfo(item.attribute)
+                    const pct = Math.min(100, Math.max(0, item.score * 10))
+                    const barColor =
+                      item.score >= 8
+                        ? 'bg-emerald-500'
+                        : item.score >= 5.5
+                        ? 'bg-amber-500'
+                        : 'bg-rose-500'
+                    const badgeClass =
+                      item.score >= 8
+                        ? 'text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60'
+                        : item.score >= 5.5
+                        ? 'text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/60'
+                        : 'text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/60'
+
+                    return (
+                      <div
+                        key={item.attribute}
+                        className="p-3.5 rounded-xl bg-slate-50/70 dark:bg-slate-950/40 border border-slate-200/70 dark:border-slate-800/70 space-y-2"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div>
+                            <div className="text-xs font-semibold text-slate-900 dark:text-white flex items-center gap-1">
+                              {info.friendlyName}
+                              <span title={info.question} className="text-slate-400 cursor-help">
+                                <HelpCircle className="w-3 h-3" />
+                              </span>
+                            </div>
+                            <div className="text-[10px] text-slate-400">{info.technicalName}</div>
+                          </div>
+                          <span className={`font-mono text-xs font-bold px-2 py-0.5 rounded-md ${badgeClass}`}>
+                            {item.score.toFixed(1)}
+                          </span>
+                        </div>
+                        <div className="h-1.5 w-full rounded-full bg-slate-200/80 dark:bg-slate-800 overflow-hidden">
+                          <div className={`h-full rounded-full ${barColor}`} style={{ width: `${pct}%` }} />
+                        </div>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
+                          {item.rationale}
+                        </p>
+                      </div>
+                    )
+                  })}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* 5. Collapsible Full 5-Step Pipeline Trace */}
+          <div className="surface-card overflow-hidden">
             <button
               type="button"
               onClick={() => setShowDeepDive(!showDeepDive)}
-              className="w-full flex items-center justify-between p-4 bg-slate-50/60 dark:bg-slate-800/40 hover:bg-slate-100/60 dark:hover:bg-slate-800 transition text-xs font-semibold text-slate-700 dark:text-slate-300"
+              className="w-full flex items-center justify-between p-4 sm:p-5 bg-slate-50/70 dark:bg-slate-900/60 hover:bg-slate-100/70 dark:hover:bg-slate-800/70 transition text-left"
             >
-              <span className="flex items-center gap-2">
-                <Layers className="w-4 h-4 text-teal-600" />
-                Technical Deep Dive: Full 5-Layer ISO 29148 Trace & Radar Chart
-              </span>
-              <div className="flex items-center gap-1.5 text-slate-400 text-[11px]">
-                <span>{showDeepDive ? 'Collapse Details' : 'Expand 5 Layers'}</span>
+              <div className="flex items-center gap-3">
+                <div className="w-8 h-8 rounded-xl bg-teal-50 dark:bg-teal-950/60 border border-teal-200/60 dark:border-teal-800/50 flex items-center justify-center text-teal-600 dark:text-teal-400">
+                  <Layers className="w-4 h-4" />
+                </div>
+                <div>
+                  <div className="text-xs sm:text-sm font-semibold text-slate-900 dark:text-white">
+                    Step-by-Step Pipeline Details (All 5 Layers)
+                  </div>
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Inspect full scoring rationale, filtering logic, audit checks, and sign off on the final wording
+                  </div>
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5 text-slate-500 dark:text-slate-400 text-xs font-medium shrink-0">
+                <span className="hidden sm:inline">{showDeepDive ? 'Hide Details' : 'View All 5 Steps'}</span>
                 {showDeepDive ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
               </div>
             </button>
 
             {showDeepDive && (
-              <div className="p-5 border-t border-slate-100 dark:border-slate-800 space-y-4 animate-fade-in">
+              <div className="p-5 sm:p-6 border-t border-slate-100 dark:border-slate-800 space-y-5 animate-fade-in">
                 {llmResult && layaResult && (
-                  <div className="flex items-center gap-2 pb-2 border-b border-slate-100 dark:border-slate-800">
-                    <span className="text-xs font-medium text-slate-400">View Layer Stepper for:</span>
+                  <div className="flex flex-wrap items-center gap-2 pb-3 border-b border-slate-100 dark:border-slate-800">
+                    <span className="text-xs font-medium text-slate-500 dark:text-slate-400">Inspect run:</span>
                     <button
                       type="button"
                       onClick={() => setDeepDiveTab('llm')}
-                      className={`px-3 py-1 rounded-lg text-xs font-semibold transition ${
+                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
                         deepDiveTab === 'llm'
-                          ? 'bg-teal-50 text-teal-700 dark:bg-teal-950/60 dark:text-teal-300 border border-teal-200'
-                          : 'text-slate-500 hover:text-slate-800'
+                          ? 'bg-teal-50 text-teal-700 dark:bg-teal-950/60 dark:text-teal-300 border border-teal-200 dark:border-teal-800'
+                          : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
                       }`}
                     >
-                      Pure LLM Pipeline
+                      Pure LLM Run
                     </button>
                     <button
                       type="button"
                       onClick={() => setDeepDiveTab('laya')}
-                      className={`px-3 py-1 rounded-lg text-xs font-semibold transition ${
+                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
                         deepDiveTab === 'laya'
-                          ? 'bg-teal-50 text-teal-700 dark:bg-teal-950/60 dark:text-teal-300 border border-teal-200'
-                          : 'text-slate-500 hover:text-slate-800'
+                          ? 'bg-teal-50 text-teal-700 dark:bg-teal-950/60 dark:text-teal-300 border border-teal-200 dark:border-teal-800'
+                          : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
                       }`}
                     >
-                      Hybrid LAYA Pipeline
+                      Hybrid LAYA Run
                     </button>
                   </div>
                 )}
@@ -736,11 +934,14 @@ export const AnalyseScreen: React.FC<AnalyseScreenProps> = ({ settings }) => {
                 <LayerStepper
                   result={
                     comparisonMode === 'compare'
-                      ? (deepDiveTab === 'llm' ? llmResult! : layaResult || llmResult!)
-                      : (singleResult || llmResult!)
+                      ? deepDiveTab === 'llm'
+                        ? llmResult!
+                        : layaResult || llmResult!
+                      : singleResult || llmResult!
                   }
                   onDecisionUpdated={(u) => {
-                    if (deepDiveTab === 'llm') setLlmResult(u)
+                    if (comparisonMode !== 'compare') setSingleResult(u)
+                    else if (deepDiveTab === 'llm') setLlmResult(u)
                     else setLayaResult(u)
                   }}
                 />
@@ -752,16 +953,17 @@ export const AnalyseScreen: React.FC<AnalyseScreenProps> = ({ settings }) => {
 
       {/* Initial Clean Empty State */}
       {!primaryResult && !layaResult && !isLoading && !error && (
-        <div className="rounded-2xl border-2 border-dashed border-slate-200/90 dark:border-slate-800 p-10 text-center space-y-3 bg-white/40 dark:bg-slate-900/40">
-          <div className="mx-auto w-12 h-12 rounded-2xl bg-teal-50 dark:bg-teal-950/50 flex items-center justify-center text-teal-600 dark:text-teal-400 shadow-sm">
+        <div className="rounded-2xl border border-dashed border-slate-300/80 dark:border-slate-800 p-10 text-center space-y-4 bg-white/50 dark:bg-slate-900/40">
+          <div className="mx-auto w-12 h-12 rounded-2xl bg-teal-50 dark:bg-teal-950/60 border border-teal-100 dark:border-teal-900/50 flex items-center justify-center text-teal-600 dark:text-teal-400 shadow-2xs">
             <Sparkles className="w-6 h-6" />
           </div>
-          <div>
-            <h3 className="text-sm font-semibold text-slate-800 dark:text-slate-200">
-              Ready to Analyze Software Requirements
+          <div className="space-y-1.5">
+            <h3 className="font-display text-base font-semibold text-slate-800 dark:text-slate-100">
+              Ready to Check Your Requirement
             </h3>
-            <p className="text-xs text-slate-400 dark:text-slate-500 max-w-md mx-auto mt-1 leading-relaxed">
-              Click one of the example templates above or paste a custom requirement. The evaluator will test ISO 29148 attributes, verify candidate defects, generate a surgical fix, and benchmark Pure LLM vs Hybrid LAYA side-by-side.
+            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 max-w-lg mx-auto leading-relaxed">
+              Pick one of the sample buttons above or type your own requirement, then click{' '}
+              <strong className="text-slate-700 dark:text-slate-200">Compare Both Engines</strong> to see quality scores, plain-English explanations, and a clean rewrite.
             </p>
           </div>
         </div>

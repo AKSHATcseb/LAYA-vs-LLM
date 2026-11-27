@@ -71,13 +71,13 @@ export function App() {
         </div>
       </main>
 
-      <footer className="border-t border-slate-200/60 dark:border-slate-800/60 py-5 text-center">
-        <p className="text-xs text-slate-400 dark:text-slate-500 tracking-wide">
-          <span className="font-semibold text-slate-500 dark:text-slate-400">SQAM Quality Analyzer</span>
+      <footer className="border-t border-slate-200/70 dark:border-slate-800/70 py-6 text-center">
+        <p className="text-xs text-slate-500 dark:text-slate-400 tracking-wide">
+          <span className="font-display font-semibold text-slate-700 dark:text-slate-300">SQAM Quality Lab</span>
           <span className="mx-2 text-slate-300 dark:text-slate-700">·</span>
-          ISO/IEC/IEEE 29148:2018 & IEEE 830
+          Aligned with ISO/IEC/IEEE 29148
           <span className="mx-2 text-slate-300 dark:text-slate-700">·</span>
-          5-Layer AI Pipeline
+          5-Step Quality &amp; Verification Pipeline
         </p>
       </footer>
     </div>

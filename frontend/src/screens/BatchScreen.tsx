@@ -464,41 +464,44 @@ export const BatchScreen: React.FC<BatchScreenProps> = ({ settings }) => {
   })
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8">
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-7">
       {/* Page Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
-            Batch / SRS Document Upload
+      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+        <div className="space-y-1">
+          <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 border border-teal-200/70 dark:border-teal-800/60">
+            <Layers className="w-3 h-3" />
+            Document &amp; Batch Analysis
+          </div>
+          <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-white">
+            Analyze a Full SRS Document
           </h1>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-            Upload an SRS specification (.pdf, .md, .txt, or .json) or load a benchmark to run asynchronous multi-requirement quality analysis.
+          <p className="text-sm text-slate-500 dark:text-slate-400">
+            Upload a requirements file (.pdf, .md, .txt, .json) or load a built-in dataset to check, fix, and export an updated SRS.
           </p>
         </div>
 
         {/* Export, Timing & Reset Buttons */}
         <div className="flex flex-wrap items-center gap-2">
-          {/* Toggle Execution Time Button */}
           {(executionMetrics || results.length > 0 || activeJobId) && (
             <button
               type="button"
               onClick={toggleShowExecutionTime}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl border transition shadow-2xs cursor-pointer ${
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl border transition cursor-pointer ${
                 showExecutionTime
                   ? 'bg-teal-50 text-teal-800 dark:bg-teal-950/70 dark:text-teal-300 border-teal-200 dark:border-teal-800 hover:bg-teal-100 dark:hover:bg-teal-900/60'
                   : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700/80'
               }`}
-              title={showExecutionTime ? 'Hide execution benchmark metrics' : 'Show execution benchmark metrics'}
+              title={showExecutionTime ? 'Hide speed metrics' : 'Show speed metrics'}
             >
               {showExecutionTime ? (
                 <>
                   <EyeOff className="w-3.5 h-3.5" />
-                  Hide Timing
+                  Hide Speed
                 </>
               ) : (
                 <>
                   <Timer className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
-                  Show Timing {executionMetrics ? `(${executionMetrics.durationSeconds.toFixed(1)}s)` : ''}
+                  Show Speed {executionMetrics ? `(${executionMetrics.durationSeconds.toFixed(1)}s)` : ''}
                 </>
               )}
             </button>
@@ -506,62 +509,28 @@ export const BatchScreen: React.FC<BatchScreenProps> = ({ settings }) => {
 
           {results.length > 0 && (
             <>
-              {/* Quick Bulk Decision in Header when analysis is finished */}
-              {!activeJobId && (
-                <>
-                  <button
-                    type="button"
-                    disabled={isBulkSubmitting}
-                    onClick={() => handleBulkDecision('accepted')}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl shadow-2xs transition active:scale-95 disabled:opacity-50 cursor-pointer"
-                    title={`Accept all ${results.length} analysed requirements in one click`}
-                  >
-                    {isBulkSubmitting && bulkActionType === 'accepted' ? (
-                      <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                    ) : (
-                      <ThumbsUp className="w-3.5 h-3.5" />
-                    )}
-                    Accept All ({results.length})
-                  </button>
-                  <button
-                    type="button"
-                    disabled={isBulkSubmitting}
-                    onClick={() => handleBulkDecision('rejected')}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-rose-600 hover:bg-rose-700 rounded-xl shadow-2xs transition active:scale-95 disabled:opacity-50 cursor-pointer"
-                    title={`Reject all ${results.length} analysed requirements in one click (retain original specifications)`}
-                  >
-                    {isBulkSubmitting && bulkActionType === 'rejected' ? (
-                      <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                    ) : (
-                      <ThumbsDown className="w-3.5 h-3.5" />
-                    )}
-                    Reject All ({results.length})
-                  </button>
-                </>
-              )}
-
               <button
                 type="button"
                 onClick={() => api.exportJson(results)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white dark:bg-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700 rounded-xl hover:bg-slate-50 dark:hover:bg-slate-700/80 shadow-2xs transition"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white dark:bg-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700 rounded-xl hover:bg-slate-50 dark:hover:bg-slate-700/80 transition"
               >
                 <Download className="w-3.5 h-3.5" />
-                Export JSON ({results.length})
+                JSON ({results.length})
               </button>
               <button
                 type="button"
                 onClick={() => api.exportCsv(results)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white dark:bg-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700 rounded-xl hover:bg-slate-50 dark:hover:bg-slate-700/80 shadow-2xs transition"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white dark:bg-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700 rounded-xl hover:bg-slate-50 dark:hover:bg-slate-700/80 transition"
               >
                 <Download className="w-3.5 h-3.5" />
-                Export CSV
+                CSV
               </button>
               <button
                 type="button"
                 disabled={isExportingPdf}
                 onClick={handleExportPdf}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-teal-800 dark:text-teal-200 bg-teal-50 dark:bg-teal-950/70 border border-teal-200 dark:border-teal-800 rounded-xl hover:bg-teal-100 dark:hover:bg-teal-900/60 shadow-2xs transition disabled:opacity-50 cursor-pointer"
-                title="Download updated requirements as an ISO 29148 compliant SRS PDF in original sequence"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-teal-800 dark:text-teal-200 bg-teal-50 dark:bg-teal-950/70 border border-teal-200 dark:border-teal-800 rounded-xl hover:bg-teal-100 dark:hover:bg-teal-900/60 transition disabled:opacity-50 cursor-pointer"
+                title="Download updated requirements as a clean SRS PDF"
               >
                 {isExportingPdf ? (
                   <div className="w-3.5 h-3.5 border-2 border-teal-600 border-t-transparent rounded-full animate-spin" />
@@ -577,7 +546,7 @@ export const BatchScreen: React.FC<BatchScreenProps> = ({ settings }) => {
               type="button"
               onClick={resetBatch}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-rose-700 bg-rose-50 dark:bg-rose-950/60 dark:text-rose-300 border border-rose-200 dark:border-rose-800 rounded-xl hover:bg-rose-100 dark:hover:bg-rose-900/60 transition cursor-pointer"
-              title="Reset and start a completely new evaluation"
+              title="Clear everything and start a fresh document"
             >
               <RotateCcw className="w-3.5 h-3.5" />
               Start New SRS
@@ -589,7 +558,7 @@ export const BatchScreen: React.FC<BatchScreenProps> = ({ settings }) => {
       {/* Upload & Ingestion Section */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Dropzone Card */}
-        <div className="lg:col-span-2 rounded-2xl border-2 border-dashed border-slate-300/80 dark:border-slate-700/80 bg-white/60 dark:bg-slate-900/40 p-8 flex flex-col items-center justify-center text-center relative group hover:border-teal-500/80 dark:hover:border-teal-400/80 hover:bg-teal-50/20 dark:hover:bg-teal-950/10 transition-all duration-200">
+        <div className="lg:col-span-2 rounded-2xl border-2 border-dashed border-slate-300/90 dark:border-slate-700/80 bg-white/70 dark:bg-slate-900/50 p-8 flex flex-col items-center justify-center text-center relative group hover:border-teal-500/80 dark:hover:border-teal-400/80 hover:bg-teal-50/25 dark:hover:bg-teal-950/15 transition-all duration-200">
           <input
             type="file"
             accept=".txt,.md,.pdf,.json"
@@ -600,41 +569,41 @@ export const BatchScreen: React.FC<BatchScreenProps> = ({ settings }) => {
             }}
             className="absolute inset-0 opacity-0 cursor-pointer w-full h-full z-10"
           />
-          <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-teal-50 to-cyan-50 dark:from-teal-950/60 dark:to-cyan-950/40 text-teal-600 dark:text-teal-400 flex items-center justify-center mb-4 shadow-sm border border-teal-100 dark:border-teal-900/50 group-hover:scale-105 transition-transform duration-200">
+          <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-teal-50 to-cyan-50 dark:from-teal-950/60 dark:to-cyan-950/40 text-teal-600 dark:text-teal-400 flex items-center justify-center mb-4 shadow-2xs border border-teal-100 dark:border-teal-900/50 group-hover:scale-105 transition-transform duration-200">
             <UploadCloud className="w-7 h-7" />
           </div>
-          <span className="text-sm font-semibold text-slate-800 dark:text-slate-200">
-            {file ? file.name : 'Upload SRS Specification Document'}
+          <span className="font-display text-sm font-semibold text-slate-800 dark:text-slate-100">
+            {file ? file.name : 'Drop your SRS file here, or click to browse'}
           </span>
-          <p className="text-xs text-slate-400 dark:text-slate-500 mt-1 max-w-sm">
-            Drag and drop or browse for an SRS document (<span className="font-mono text-teal-600 dark:text-teal-400">.pdf, .md, .txt</span>) or structured benchmark (<span className="font-mono text-teal-600 dark:text-teal-400">.json</span>).
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1.5 max-w-sm">
+            Supports <span className="font-mono text-teal-600 dark:text-teal-400">.pdf, .md, .txt</span> documents or <span className="font-mono text-teal-600 dark:text-teal-400">.json</span> requirement lists.
           </p>
           {isParsing && (
-            <div className="mt-4 flex items-center gap-2 text-xs font-semibold text-teal-600 dark:text-teal-400 bg-teal-50 dark:bg-teal-950/50 px-3 py-1.5 rounded-full border border-teal-200/60">
+            <div className="mt-4 flex items-center gap-2 text-xs font-semibold text-teal-600 dark:text-teal-400 bg-teal-50 dark:bg-teal-950/50 px-3.5 py-1.5 rounded-full border border-teal-200/60">
               <div className="w-3.5 h-3.5 border-2 border-teal-600 border-t-transparent rounded-full animate-spin" />
-              Parsing requirement units...
+              Reading requirements from document...
             </div>
           )}
         </div>
 
-        {/* Quick Benchmarks Card */}
-        <div className="rounded-2xl border border-slate-200/80 bg-white p-6 dark:border-slate-800/80 dark:bg-slate-900 shadow-sm flex flex-col justify-between space-y-4">
+        {/* Quick Datasets Card */}
+        <div className="surface-card p-6 flex flex-col justify-between space-y-4">
           <div>
-            <span className="text-xs font-bold uppercase tracking-wider text-slate-400 block mb-3">
-              Pre-Compiled Benchmark Datasets
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 block mb-3">
+              Or Try a Built-In Dataset
             </span>
             <div className="space-y-2.5">
               <button
                 type="button"
                 disabled={isParsing || !!activeJobId}
                 onClick={() => loadSampleBenchmark('sample_benchmark.json')}
-                className="w-full text-left p-3 rounded-xl border border-slate-200/80 dark:border-slate-800/80 hover:border-teal-500/50 dark:hover:border-teal-500/50 hover:bg-slate-50/80 dark:hover:bg-slate-800/60 transition-all text-xs flex items-center justify-between group shadow-2xs"
+                className="w-full text-left p-3.5 rounded-xl border border-slate-200/80 dark:border-slate-800 hover:border-teal-400 dark:hover:border-teal-600 hover:bg-slate-50/80 dark:hover:bg-slate-800/60 transition-all text-xs flex items-center justify-between group"
               >
                 <div>
-                  <span className="font-semibold text-slate-800 dark:text-slate-200 block group-hover:text-teal-600 dark:group-hover:text-teal-400 transition">
+                  <span className="font-semibold text-slate-800 dark:text-slate-100 block group-hover:text-teal-600 dark:group-hover:text-teal-400 transition">
                     Sample Benchmark
                   </span>
-                  <span className="text-[11px] text-slate-400">4 Cross-Domain Cases</span>
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400">4 quick cross-domain examples</span>
                 </div>
                 <FileCode className="w-4 h-4 text-slate-400 group-hover:text-teal-600 transition" />
               </button>
@@ -643,13 +612,13 @@ export const BatchScreen: React.FC<BatchScreenProps> = ({ settings }) => {
                 type="button"
                 disabled={isParsing || !!activeJobId}
                 onClick={() => loadSampleBenchmark('benchmark_15_projects.json')}
-                className="w-full text-left p-3 rounded-xl border border-slate-200/80 dark:border-slate-800/80 hover:border-teal-500/50 dark:hover:border-teal-500/50 hover:bg-slate-50/80 dark:hover:bg-slate-800/60 transition-all text-xs flex items-center justify-between group shadow-2xs"
+                className="w-full text-left p-3.5 rounded-xl border border-slate-200/80 dark:border-slate-800 hover:border-teal-400 dark:hover:border-teal-600 hover:bg-slate-50/80 dark:hover:bg-slate-800/60 transition-all text-xs flex items-center justify-between group"
               >
                 <div>
-                  <span className="font-semibold text-slate-800 dark:text-slate-200 block group-hover:text-teal-600 dark:group-hover:text-teal-400 transition">
-                    15-Project Historical Benchmark
+                  <span className="font-semibold text-slate-800 dark:text-slate-100 block group-hover:text-teal-600 dark:group-hover:text-teal-400 transition">
+                    15-Project Industrial Dataset
                   </span>
-                  <span className="text-[11px] text-slate-400">All 15 System Specifications</span>
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400">Real system specifications</span>
                 </div>
                 <FileCode className="w-4 h-4 text-slate-400 group-hover:text-teal-600 transition" />
               </button>
@@ -659,8 +628,8 @@ export const BatchScreen: React.FC<BatchScreenProps> = ({ settings }) => {
           {requirements.length > 0 && (
             <div className="pt-4 border-t border-slate-100 dark:border-slate-800 space-y-3">
               <div className="flex items-center justify-between text-xs">
-                <span className="text-slate-400">Ready to Analyze:</span>
-                <span className="font-mono font-bold text-teal-600 dark:text-teal-400 bg-teal-50 dark:bg-teal-950/60 px-2.5 py-0.5 rounded-lg">
+                <span className="text-slate-500 dark:text-slate-400">Loaded &amp; Ready:</span>
+                <span className="font-mono font-bold text-teal-700 dark:text-teal-300 bg-teal-50 dark:bg-teal-950/60 px-2.5 py-0.5 rounded-lg">
                   {requirements.length} Requirements
                 </span>
               </div>
@@ -669,17 +638,17 @@ export const BatchScreen: React.FC<BatchScreenProps> = ({ settings }) => {
                   type="button"
                   disabled={!!activeJobId}
                   onClick={startBatch}
-                  className="flex-1 inline-flex items-center justify-center gap-2 py-2.5 px-4 bg-gradient-to-r from-teal-600 to-cyan-600 hover:from-teal-500 hover:to-cyan-500 text-white font-semibold rounded-xl text-xs shadow-md shadow-teal-500/25 transition disabled:opacity-50 cursor-pointer"
+                  className="flex-1 inline-flex items-center justify-center gap-2 py-2.5 px-4 bg-gradient-to-r from-teal-600 to-cyan-600 hover:from-teal-500 hover:to-cyan-500 text-white font-semibold rounded-xl text-xs shadow-md shadow-teal-500/20 transition disabled:opacity-50 cursor-pointer"
                 >
                   <Play className="w-3.5 h-3.5 fill-white" />
-                  {activeJobId ? 'Processing Batch...' : results.length > 0 ? 'Resume / Run Batch' : 'Start Batch Analysis'}
+                  {activeJobId ? 'Analyzing...' : results.length > 0 ? 'Resume / Run Batch' : 'Start Batch Analysis'}
                 </button>
                 {activeJobId ? (
                   <button
                     type="button"
                     onClick={stopBatch}
                     className="inline-flex items-center justify-center gap-1.5 py-2.5 px-4 bg-rose-600 hover:bg-rose-500 text-white font-semibold rounded-xl text-xs shadow-md shadow-rose-500/20 transition cursor-pointer"
-                    title="Stop evaluation"
+                    title="Stop analysis"
                   >
                     <Square className="w-3.5 h-3.5 fill-white" />
                     Stop
@@ -689,10 +658,10 @@ export const BatchScreen: React.FC<BatchScreenProps> = ({ settings }) => {
                     type="button"
                     onClick={resetBatch}
                     className="inline-flex items-center justify-center gap-1.5 py-2.5 px-3 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 font-semibold rounded-xl text-xs transition cursor-pointer"
-                    title="Start new analysis / reset"
+                    title="Clear and start new"
                   >
                     <RotateCcw className="w-3.5 h-3.5" />
-                    Start New
+                    Reset
                   </button>
                 )}
               </div>
@@ -702,29 +671,29 @@ export const BatchScreen: React.FC<BatchScreenProps> = ({ settings }) => {
       </div>
 
       {parseError && (
-        <div className="p-4 bg-rose-50 text-rose-800 rounded-2xl border border-rose-200 text-xs flex items-center gap-2">
+        <div className="p-4 bg-rose-50 dark:bg-rose-950/40 text-rose-800 dark:text-rose-200 rounded-2xl border border-rose-200 dark:border-rose-900/60 text-xs flex items-center gap-2">
           <AlertCircle className="w-4 h-4 text-rose-500 shrink-0" />
           {parseError}
         </div>
       )}
 
-      {/* Live Asynchronous Progress Bar */}
+      {/* Live Progress Card */}
       {activeJobId && (
-        <div className="rounded-2xl border border-teal-200/80 bg-teal-50/50 p-5 dark:border-teal-900/60 dark:bg-teal-950/30 space-y-3 shadow-sm animate-fade-in">
+        <div className="rounded-2xl border border-teal-200/80 bg-teal-50/50 p-5 dark:border-teal-900/60 dark:bg-teal-950/30 space-y-3 shadow-2xs animate-fade-in">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between text-xs font-semibold gap-2">
             <span className="flex items-center gap-2 text-teal-800 dark:text-teal-300">
               <div className="w-3.5 h-3.5 border-2 border-teal-600 border-t-transparent rounded-full animate-spin" />
-              Batch Pipeline Active: Analyzing {currentReqId || 'Requirements'}...
+              Checking {currentReqId || 'Requirements'}...
             </span>
             <div className="flex items-center gap-3">
               {showExecutionTime && (
-                <span className="font-mono text-teal-800 dark:text-teal-300 bg-teal-100/80 dark:bg-teal-900/80 px-2 py-0.5 rounded-md flex items-center gap-1 text-[11px]">
+                <span className="font-mono text-teal-800 dark:text-teal-300 bg-teal-100/80 dark:bg-teal-900/80 px-2.5 py-0.5 rounded-md flex items-center gap-1 text-[11px]">
                   <Clock className="w-3 h-3 text-teal-600 dark:text-teal-400" />
-                  Elapsed: {liveElapsedSeconds.toFixed(1)}s
+                  {liveElapsedSeconds.toFixed(1)}s
                 </span>
               )}
               <span className="font-mono text-teal-700 dark:text-teal-400 font-bold">
-                {jobProgress.toFixed(0)}% Complete
+                {jobProgress.toFixed(0)}%
               </span>
               <button
                 type="button"
@@ -747,120 +716,112 @@ export const BatchScreen: React.FC<BatchScreenProps> = ({ settings }) => {
       )}
 
       {jobError && (
-        <div className="p-4 bg-rose-50 text-rose-800 rounded-2xl border border-rose-200 text-xs flex items-center gap-2">
+        <div className="p-4 bg-rose-50 dark:bg-rose-950/40 text-rose-800 dark:text-rose-200 rounded-2xl border border-rose-200 dark:border-rose-900/60 text-xs flex items-center gap-2">
           <AlertCircle className="w-4 h-4 text-rose-500 shrink-0" />
           {jobError}
         </div>
       )}
 
-      {/* Execution Benchmark & Timing Banner (shown when completed or while active, when showExecutionTime is true) */}
+      {/* Simple Speed Summary */}
       {showExecutionTime && (executionMetrics || (activeJobId && liveElapsedSeconds > 0)) && (
-        <div className="rounded-2xl border border-teal-200/90 dark:border-teal-900/70 bg-gradient-to-r from-teal-50/70 via-cyan-50/40 to-slate-50/80 dark:from-teal-950/40 dark:via-cyan-950/20 dark:to-slate-900/60 p-5 shadow-sm space-y-4 animate-fade-in">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-teal-200/50 dark:border-teal-900/50">
+        <div className="surface-card p-5 space-y-4 animate-fade-in">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100 dark:border-slate-800">
             <div className="flex items-center gap-2.5">
-              <div className="w-8 h-8 rounded-xl bg-teal-600 text-white flex items-center justify-center shadow-sm">
+              <div className="w-8 h-8 rounded-xl bg-teal-50 dark:bg-teal-950/70 text-teal-600 dark:text-teal-400 border border-teal-200/70 dark:border-teal-800/60 flex items-center justify-center">
                 <Timer className="w-4 h-4" />
               </div>
               <div>
                 <div className="flex items-center gap-2">
-                  <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-                    Pipeline Execution Benchmark
+                  <h2 className="font-display text-sm font-bold text-slate-900 dark:text-white">
+                    Speed &amp; Run Summary
                   </h2>
                   {activeJobId ? (
                     <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 dark:bg-amber-950/80 dark:text-amber-300 animate-pulse">
                       <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
-                      Live Profiling
+                      Running
                     </span>
                   ) : (
                     <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 dark:bg-emerald-950/80 dark:text-emerald-300">
                       <CheckCircle2 className="w-3 h-3" />
-                      Completed {executionMetrics?.completedAt ? `at ${executionMetrics.completedAt}` : ''}
+                      Finished {executionMetrics?.completedAt ? `at ${executionMetrics.completedAt}` : ''}
                     </span>
                   )}
                 </div>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  Wall-clock execution metrics to compare performance between Pure LLM and LAYA Integrated pipelines.
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Real-time timing for this batch run.
                 </p>
               </div>
             </div>
 
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={toggleShowExecutionTime}
-                className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium text-slate-500 hover:text-slate-700 dark:hover:text-slate-200 rounded-lg hover:bg-slate-200/50 dark:hover:bg-slate-800 transition cursor-pointer"
-                title="Hide benchmark metrics"
-              >
-                <EyeOff className="w-3.5 h-3.5" />
-                Hide
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={toggleShowExecutionTime}
+              className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium text-slate-500 hover:text-slate-700 dark:hover:text-slate-200 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer self-start sm:self-auto"
+            >
+              <EyeOff className="w-3.5 h-3.5" />
+              Hide
+            </button>
           </div>
 
-          {/* Metric Cards Grid */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-            {/* Total Duration */}
-            <div className="p-3.5 rounded-xl bg-white/80 dark:bg-slate-800/80 border border-slate-200/70 dark:border-slate-700/70 shadow-2xs">
-              <div className="flex items-center justify-between text-slate-400 text-[11px] font-medium mb-1">
-                <span>Total Wall-Clock Time</span>
+            <div className="p-3.5 rounded-xl bg-slate-50/80 dark:bg-slate-950/50 border border-slate-200/70 dark:border-slate-800">
+              <div className="flex items-center justify-between text-slate-500 text-[11px] font-medium mb-1">
+                <span>Total Time</span>
                 <Clock className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
               </div>
-              <div className="font-mono text-xl font-extrabold text-slate-900 dark:text-white">
+              <div className="font-display text-xl font-bold text-slate-900 dark:text-white tabular-nums">
                 {activeJobId ? `${liveElapsedSeconds.toFixed(1)}s` : formatDuration(executionMetrics?.durationSeconds ?? 0)}
               </div>
-              <span className="text-[10px] text-slate-500 dark:text-slate-400">
-                {activeJobId ? 'Elapsed timer' : `Across ${executionMetrics?.totalRequirements ?? requirements.length} requirements`}
+              <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                {activeJobId ? 'Elapsed so far' : `For ${executionMetrics?.totalRequirements ?? requirements.length} requirements`}
               </span>
             </div>
 
-            {/* Average Latency per Req */}
-            <div className="p-3.5 rounded-xl bg-white/80 dark:bg-slate-800/80 border border-slate-200/70 dark:border-slate-700/70 shadow-2xs">
-              <div className="flex items-center justify-between text-slate-400 text-[11px] font-medium mb-1">
-                <span>Avg. Latency / Requirement</span>
+            <div className="p-3.5 rounded-xl bg-slate-50/80 dark:bg-slate-950/50 border border-slate-200/70 dark:border-slate-800">
+              <div className="flex items-center justify-between text-slate-500 text-[11px] font-medium mb-1">
+                <span>Avg. Time / Requirement</span>
                 <Zap className="w-3.5 h-3.5 text-amber-500" />
               </div>
-              <div className="font-mono text-xl font-extrabold text-slate-900 dark:text-white">
+              <div className="font-display text-xl font-bold text-slate-900 dark:text-white tabular-nums">
                 {activeJobId
                   ? `${(liveElapsedSeconds / Math.max(1, results.length || 1)).toFixed(2)}s`
                   : `${(executionMetrics?.avgTimePerReq ?? 0).toFixed(2)}s`}
               </div>
-              <span className="text-[10px] text-slate-500 dark:text-slate-400">
-                Per requirement full 5-layer pass
+              <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                Full 5-step check per item
               </span>
             </div>
 
-            {/* Pipeline Architecture Mode */}
-            <div className="p-3.5 rounded-xl bg-white/80 dark:bg-slate-800/80 border border-slate-200/70 dark:border-slate-700/70 shadow-2xs">
-              <div className="flex items-center justify-between text-slate-400 text-[11px] font-medium mb-1">
-                <span>Pipeline Architecture</span>
+            <div className="p-3.5 rounded-xl bg-slate-50/80 dark:bg-slate-950/50 border border-slate-200/70 dark:border-slate-800">
+              <div className="flex items-center justify-between text-slate-500 text-[11px] font-medium mb-1">
+                <span>Engine Used</span>
                 <Layers className="w-3.5 h-3.5 text-indigo-500" />
               </div>
               <div className="font-semibold text-xs text-slate-900 dark:text-white truncate">
-                {executionMetrics?.pipelineMode || ((settings?.judge === 'laya') ? 'LAYA Integrated' : 'Pure LLM')}
+                {executionMetrics?.pipelineMode || (settings?.judge === 'laya' ? 'Hybrid LAYA' : 'Pure LLM')}
               </div>
-              <div className="mt-1">
-                {(executionMetrics?.judge === 'laya' || settings?.judge === 'laya') ? (
-                  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold bg-teal-100 text-teal-800 dark:bg-teal-950 dark:text-teal-300">
-                    ⚡ Local LAYA (L2 & L4)
+              <div className="mt-1.5">
+                {executionMetrics?.judge === 'laya' || settings?.judge === 'laya' ? (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-teal-100 text-teal-800 dark:bg-teal-950 dark:text-teal-300">
+                    Local LAYA Verifier
                   </span>
                 ) : (
-                  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold bg-indigo-100 text-indigo-800 dark:bg-indigo-950 dark:text-indigo-300">
-                    🌐 Cloud LLM ({settings?.model || 'Gemini'})
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300">
+                    Cloud LLM ({settings?.model || 'Gemini'})
                   </span>
                 )}
               </div>
             </div>
 
-            {/* Benchmark Insight */}
-            <div className="p-3.5 rounded-xl bg-white/80 dark:bg-slate-800/80 border border-slate-200/70 dark:border-slate-700/70 shadow-2xs flex flex-col justify-between">
-              <div className="flex items-center justify-between text-slate-400 text-[11px] font-medium mb-1">
-                <span>Performance Insight</span>
+            <div className="p-3.5 rounded-xl bg-slate-50/80 dark:bg-slate-950/50 border border-slate-200/70 dark:border-slate-800 flex flex-col justify-between">
+              <div className="flex items-center justify-between text-slate-500 text-[11px] font-medium mb-1">
+                <span>What This Means</span>
                 <ArrowUpDown className="w-3.5 h-3.5 text-cyan-500" />
               </div>
-              <p className="text-[10px] text-slate-600 dark:text-slate-300 leading-snug">
-                {(executionMetrics?.judge === 'laya' || settings?.judge === 'laya')
-                  ? '⚡ LAYA replaces L2 & L4 with local inference, avoiding 15 RPM cooldowns & saving 100% of reasoning tokens.'
-                  : '🌐 Pure LLM calls external APIs for all layers, subject to network round-trips & 15 RPM rate limits.'}
+              <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-snug">
+                {executionMetrics?.judge === 'laya' || settings?.judge === 'laya'
+                  ? 'LAYA runs Steps 2 & 4 locally, avoiding API cooldowns and saving reasoning tokens.'
+                  : 'Pure LLM calls the cloud AI for every step, which gives detailed reasoning at higher token cost.'}
               </p>
             </div>
           </div>
@@ -869,7 +830,7 @@ export const BatchScreen: React.FC<BatchScreenProps> = ({ settings }) => {
 
       {/* Bulk Human Review & Decision Sign-Off Banner */}
       {!activeJobId && results.length > 0 && (
-        <div className="rounded-2xl border border-teal-200/90 dark:border-teal-900/70 bg-gradient-to-r from-teal-50/70 via-cyan-50/40 to-slate-50/80 dark:from-teal-950/40 dark:via-cyan-950/20 dark:to-slate-900/60 p-5 shadow-sm space-y-4 animate-fade-in">
+        <div className="rounded-2xl border border-teal-200/90 dark:border-teal-900/70 bg-gradient-to-r from-teal-50/70 via-cyan-50/40 to-white dark:from-teal-950/40 dark:via-cyan-950/20 dark:to-slate-900 p-5 shadow-2xs space-y-4 animate-fade-in">
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-3 border-b border-teal-200/50 dark:border-teal-900/50">
             <div className="flex items-start sm:items-center gap-3">
               <div className="w-10 h-10 rounded-2xl bg-teal-600 text-white flex items-center justify-center shrink-0 shadow-sm">
@@ -877,26 +838,26 @@ export const BatchScreen: React.FC<BatchScreenProps> = ({ settings }) => {
               </div>
               <div>
                 <div className="flex flex-wrap items-center gap-2">
-                  <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-                    Bulk Human Decision & Sign-Off
+                  <h2 className="font-display text-sm font-bold text-slate-900 dark:text-white">
+                    Bulk Human Decision &amp; Sign-Off
                   </h2>
                   <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-teal-100 text-teal-800 dark:bg-teal-950/80 dark:text-teal-300">
-                    {results.length} Requirements Analysed
+                    {results.length} Checked
                   </span>
                   {decisionCounts.pending === 0 && results.length > 0 && (
                     <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 dark:bg-emerald-950/80 dark:text-emerald-300">
                       <CheckCircle2 className="w-3 h-3" />
-                      All Decided
+                      All Reviewed
                     </span>
                   )}
                 </div>
                 <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
-                  Accept or reject all analysed requirements in one click. To review diffs or manually edit specific requirements, click <span className="font-semibold text-slate-900 dark:text-white">View Layers</span> on any row below.
+                  Approve or keep original wording for everything at once, or click{' '}
+                  <span className="font-semibold text-slate-900 dark:text-white">View Layers</span> on any row to inspect &amp; edit individually.
                 </p>
               </div>
             </div>
 
-            {/* The 2 Primary Action Buttons */}
             <div className="flex flex-wrap items-center gap-2.5 shrink-0">
               <button
                 type="button"
@@ -942,7 +903,7 @@ export const BatchScreen: React.FC<BatchScreenProps> = ({ settings }) => {
                 type="button"
                 disabled={isExportingPdf}
                 onClick={handleExportPdf}
-                className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold text-teal-800 dark:text-teal-200 bg-white dark:bg-slate-800 border border-teal-300 dark:border-teal-700 hover:bg-teal-50 dark:hover:bg-teal-950/50 rounded-xl shadow-md shadow-teal-500/10 active:scale-95 transition disabled:opacity-50 cursor-pointer"
+                className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold text-teal-800 dark:text-teal-200 bg-white dark:bg-slate-800 border border-teal-300 dark:border-teal-700 hover:bg-teal-50 dark:hover:bg-teal-950/50 rounded-xl shadow-2xs active:scale-95 transition disabled:opacity-50 cursor-pointer"
                 title="Download updated requirements as an ISO 29148 compliant SRS PDF in original sequence"
               >
                 {isExportingPdf ? (
@@ -960,10 +921,9 @@ export const BatchScreen: React.FC<BatchScreenProps> = ({ settings }) => {
             </div>
           </div>
 
-          {/* Decision Status Badges & Dynamic Confirmation */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs pt-1">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Current Status:</span>
+              <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Progress:</span>
               <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-200/60 dark:border-emerald-800/60">
                 <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
                 Accepted: {decisionCounts.accepted}
@@ -975,12 +935,12 @@ export const BatchScreen: React.FC<BatchScreenProps> = ({ settings }) => {
               {decisionCounts.edited > 0 && (
                 <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold bg-sky-50 text-sky-700 dark:bg-sky-950/60 dark:text-sky-300 border border-sky-200/60 dark:border-sky-800/60">
                   <Edit3 className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
-                  Edited Manually: {decisionCounts.edited}
+                  Edited: {decisionCounts.edited}
                 </span>
               )}
               <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400 border border-slate-200 dark:border-slate-700">
                 <Clock className="w-3.5 h-3.5 text-slate-400" />
-                Pending Review: {decisionCounts.pending}
+                Pending: {decisionCounts.pending}
               </span>
             </div>
 
@@ -995,80 +955,52 @@ export const BatchScreen: React.FC<BatchScreenProps> = ({ settings }) => {
       )}
 
       {/* Filter & Search Bar */}
-      <div className="flex flex-col md:flex-row items-center justify-between gap-3 p-4 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800/80 text-xs shadow-sm">
-        {/* Search */}
+      <div className="flex flex-col md:flex-row items-center justify-between gap-3 p-4 surface-card text-xs">
         <div className="relative w-full md:w-80">
           <Search className="w-3.5 h-3.5 absolute left-3.5 top-3 text-slate-400" />
           <input
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search by ID or statement text..."
-            className="w-full pl-9 pr-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-800/50 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-teal-500/40 shadow-2xs text-xs"
+            placeholder="Search by ID or requirement text..."
+            className="w-full pl-9 pr-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-950/50 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-teal-500/30 text-xs"
           />
         </div>
 
-        {/* Filters & Quick Bulk Decision */}
         <div className="flex flex-wrap items-center gap-2.5 w-full md:w-auto">
-          <span className="text-slate-400 flex items-center gap-1 font-medium">
+          <span className="text-slate-500 dark:text-slate-400 flex items-center gap-1 font-medium">
             <Filter className="w-3.5 h-3.5" /> Filter:
           </span>
           <select
             value={verdictFilter}
             onChange={(e) => setVerdictFilter(e.target.value as any)}
-            className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-800/50 text-slate-700 dark:text-slate-300 shadow-2xs font-medium"
+            className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-medium"
           >
-            <option value="all">All Verdicts</option>
-            <option value="validated">VALIDATED</option>
-            <option value="rejected">REJECTED</option>
+            <option value="all">All Safety Checks</option>
+            <option value="validated">Passed Safety Check</option>
+            <option value="rejected">Flagged by Safety Check</option>
             <option value="pending">Pending</option>
           </select>
 
           <select
             value={decisionFilter}
             onChange={(e) => setDecisionFilter(e.target.value as any)}
-            className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-800/50 text-slate-700 dark:text-slate-300 shadow-2xs font-medium"
+            className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-medium"
           >
-            <option value="all">All Decisions</option>
+            <option value="all">All Review Decisions</option>
             <option value="accepted">Accepted</option>
             <option value="rejected">Rejected</option>
             <option value="edited_by_human">Edited</option>
             <option value="pending_review">Pending Review</option>
           </select>
-
-          {/* Quick Bulk Buttons in Filter Bar */}
-          {!activeJobId && results.length > 0 && (
-            <div className="flex items-center gap-2 sm:border-l sm:border-slate-200 dark:sm:border-slate-700 sm:pl-2.5">
-              <button
-                type="button"
-                disabled={isBulkSubmitting}
-                onClick={() => handleBulkDecision('accepted')}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl shadow-2xs transition active:scale-95 disabled:opacity-50 cursor-pointer"
-                title="Accept all requirements in one click"
-              >
-                <ThumbsUp className="w-3 h-3" />
-                Accept All
-              </button>
-              <button
-                type="button"
-                disabled={isBulkSubmitting}
-                onClick={() => handleBulkDecision('rejected')}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-rose-600 hover:bg-rose-700 rounded-xl shadow-2xs transition active:scale-95 disabled:opacity-50 cursor-pointer"
-                title="Reject all requirements in one click"
-              >
-                <ThumbsDown className="w-3 h-3" />
-                Reject All
-              </button>
-            </div>
-          )}
         </div>
       </div>
 
       {/* Requirements Table */}
-      <div className="rounded-2xl border border-slate-200/80 dark:border-slate-800/80 bg-white dark:bg-slate-900 overflow-hidden shadow-sm">
+      <div className="surface-card overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
-            <thead className="bg-slate-50/80 dark:bg-slate-800/50 text-slate-500 dark:text-slate-400 font-semibold border-b border-slate-200/80 dark:border-slate-800/80 select-none">
+            <thead className="bg-slate-50/90 dark:bg-slate-800/50 text-slate-500 dark:text-slate-400 font-semibold border-b border-slate-200/80 dark:border-slate-800/80 select-none">
               <tr>
                 <th
                   className="p-3.5 cursor-pointer hover:text-slate-900 dark:hover:text-white transition"
@@ -1091,7 +1023,7 @@ export const BatchScreen: React.FC<BatchScreenProps> = ({ settings }) => {
                   }}
                 >
                   <div className="flex items-center justify-center gap-1.5">
-                    Overall Score
+                    Quality Score
                     <ArrowUpDown className="w-3 h-3 text-slate-400" />
                   </div>
                 </th>
@@ -1103,20 +1035,20 @@ export const BatchScreen: React.FC<BatchScreenProps> = ({ settings }) => {
                   }}
                 >
                   <div className="flex items-center justify-center gap-1.5">
-                    Defects
+                    Issues Found
                     <ArrowUpDown className="w-3 h-3 text-slate-400" />
                   </div>
                 </th>
-                <th className="p-3.5 text-center">L4 Verdict</th>
-                <th className="p-3.5 text-center">Human Decision</th>
-                <th className="p-3.5 text-right">Action</th>
+                <th className="p-3.5 text-center">Safety Check</th>
+                <th className="p-3.5 text-center">Review Status</th>
+                <th className="p-3.5 text-right">Details</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
               {tableData.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="p-12 text-center text-slate-400">
-                    No requirements match the search or filter criteria.
+                    No requirements loaded yet. Upload a document or pick a built-in dataset above to begin.
                   </td>
                 </tr>
               ) : (
@@ -1130,13 +1062,13 @@ export const BatchScreen: React.FC<BatchScreenProps> = ({ settings }) => {
                   return (
                     <tr
                       key={req.req_id}
-                      className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition group cursor-pointer"
+                      className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition group cursor-pointer"
                       onClick={() => {
                         if (result) setSelectedResult(result)
                       }}
                     >
                       <td className="p-3.5 font-mono whitespace-nowrap">
-                        <div className="font-bold text-teal-600 dark:text-teal-400">{req.req_id}</div>
+                        <div className="font-bold text-teal-700 dark:text-teal-400">{req.req_id}</div>
                         {showExecutionTime && result && result.execution_time_seconds > 0 ? (
                           <div className="text-[10px] text-slate-400 dark:text-slate-500 flex items-center gap-1 mt-0.5 font-sans">
                             <Clock className="w-2.5 h-2.5 text-teal-500" />
@@ -1144,7 +1076,7 @@ export const BatchScreen: React.FC<BatchScreenProps> = ({ settings }) => {
                           </div>
                         ) : null}
                       </td>
-                      <td className="p-3.5 max-w-md font-mono text-[11px] text-slate-800 dark:text-slate-200 leading-relaxed">
+                      <td className="p-3.5 max-w-md text-xs text-slate-700 dark:text-slate-200 leading-relaxed">
                         <p className="line-clamp-2">
                           {req.text}
                         </p>
@@ -1152,27 +1084,27 @@ export const BatchScreen: React.FC<BatchScreenProps> = ({ settings }) => {
                       <td className="p-3.5 text-center whitespace-nowrap">
                         {score !== undefined ? (
                           <span
-                            className={`px-2 py-0.5 rounded-md font-bold text-[11px] ${
+                            className={`font-mono px-2.5 py-0.5 rounded-md font-bold text-[11px] ${
                               score >= 8
                                 ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300'
-                                : score >= 5
+                                : score >= 5.5
                                 ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300'
                                 : 'bg-rose-100 text-rose-800 dark:bg-rose-950/70 dark:text-rose-300'
                             }`}
                           >
-                            {score.toFixed(1)}
+                            {score.toFixed(1)} / 10
                           </span>
                         ) : (
-                          <span className="text-slate-400 font-sans">--</span>
+                          <span className="text-slate-400">--</span>
                         )}
                       </td>
                       <td className="p-3.5 text-center whitespace-nowrap">
                         {result ? (
-                          <span className="text-slate-600 dark:text-slate-400 font-medium text-xs">
-                            {retainedDefects} <span className="text-[10px] text-slate-400">({candDefects} cand)</span>
+                          <span className="text-slate-700 dark:text-slate-300 font-medium text-xs">
+                            {retainedDefects} real <span className="text-[10px] text-slate-400">({candDefects} scanned)</span>
                           </span>
                         ) : (
-                          <span className="text-slate-400 font-sans">--</span>
+                          <span className="text-slate-400">--</span>
                         )}
                       </td>
                       <td className="p-3.5 text-center whitespace-nowrap">
@@ -1194,7 +1126,7 @@ export const BatchScreen: React.FC<BatchScreenProps> = ({ settings }) => {
                             Rate Limited
                           </span>
                         ) : (
-                          <span className="text-slate-400 font-sans text-[11px]">Pending</span>
+                          <span className="text-slate-400 text-[11px]">Pending</span>
                         )}
                       </td>
                       <td className="p-3.5 text-center whitespace-nowrap">
@@ -1213,7 +1145,7 @@ export const BatchScreen: React.FC<BatchScreenProps> = ({ settings }) => {
                             {decision.replace(/_/g, ' ')}
                           </span>
                         ) : (
-                          <span className="text-slate-400 font-sans">--</span>
+                          <span className="text-slate-400">--</span>
                         )}
                       </td>
                       <td className="p-3.5 text-right whitespace-nowrap">
@@ -1224,13 +1156,13 @@ export const BatchScreen: React.FC<BatchScreenProps> = ({ settings }) => {
                               e.stopPropagation()
                               setSelectedResult(result)
                             }}
-                            className="inline-flex items-center gap-1 px-3 py-1 text-[11px] font-semibold rounded-xl bg-teal-50 text-teal-700 dark:bg-teal-950/60 dark:text-teal-300 hover:bg-teal-100 dark:hover:bg-teal-900/60 transition"
+                            className="inline-flex items-center gap-1 px-3 py-1.5 text-[11px] font-semibold rounded-xl bg-teal-50 text-teal-700 dark:bg-teal-950/60 dark:text-teal-300 hover:bg-teal-100 dark:hover:bg-teal-900/60 transition"
                           >
                             View Layers
                             <ChevronRight className="w-3 h-3" />
                           </button>
                         ) : (
-                          <span className="text-[11px] text-slate-400 font-sans">Queued</span>
+                          <span className="text-[11px] text-slate-400">Queued</span>
                         )}
                       </td>
                     </tr>
@@ -1242,13 +1174,13 @@ export const BatchScreen: React.FC<BatchScreenProps> = ({ settings }) => {
         </div>
       </div>
 
-      {/* Slide-over Drawer / Modal for Requirement 5-Layer Details */}
+      {/* Slide-over Drawer for Requirement 5-Layer Details */}
       {selectedResult && (
         <div className="fixed inset-0 z-50 overflow-hidden bg-slate-950/60 backdrop-blur-sm flex justify-end animate-fade-in">
-          <div className="w-full max-w-3xl bg-slate-50 dark:bg-slate-950 h-full overflow-y-auto p-6 border-l border-slate-200 dark:border-slate-800 shadow-2xl space-y-6">
+          <div className="w-full max-w-3xl bg-[#f8fafc] dark:bg-[#070b14] h-full overflow-y-auto p-6 border-l border-slate-200 dark:border-slate-800 shadow-2xl space-y-6">
             <div className="flex items-center justify-between pb-4 border-b border-slate-200/80 dark:border-slate-800/80">
               <div className="flex items-center gap-3">
-                <h2 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                <h2 className="font-display text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
                   <Layers className="w-5 h-5 text-teal-600 dark:text-teal-400" />
                   Requirement Detail Dossier: {selectedResult.requirement.req_id}
                 </h2>
@@ -1268,15 +1200,14 @@ export const BatchScreen: React.FC<BatchScreenProps> = ({ settings }) => {
               </button>
             </div>
 
-            {/* Individual Review & Manual Editor Notice */}
-            <div className="px-4 py-2.5 rounded-xl bg-teal-50/70 dark:bg-teal-950/40 border border-teal-200/70 dark:border-teal-900/50 text-xs text-slate-700 dark:text-slate-300 flex items-center justify-between">
+            <div className="px-4 py-3 rounded-xl bg-teal-50/70 dark:bg-teal-950/40 border border-teal-200/70 dark:border-teal-900/50 text-xs text-slate-700 dark:text-slate-300 flex items-center justify-between gap-2">
               <span className="flex items-center gap-2">
                 <Edit3 className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
                 <span>
-                  <strong>Manual Review Mode:</strong> Review 5-layer audit below. You can accept, reject, or edit this specification individually in Layer 5.
+                  <strong>Manual Review Mode:</strong> Review all 5 steps below, then accept, reject, or customize the final text in Layer 5.
                 </span>
               </span>
-              <span className="text-[11px] font-mono text-teal-700 dark:text-teal-400 font-semibold shrink-0 ml-2">
+              <span className="text-[11px] font-mono text-teal-700 dark:text-teal-400 font-semibold shrink-0">
                 {selectedResult.layer5_result?.human_decision.status?.replace(/_/g, ' ').toUpperCase() || 'PENDING'}
               </span>
             </div>

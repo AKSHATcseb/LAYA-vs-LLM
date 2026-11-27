@@ -29,9 +29,12 @@ import {
   Edit3,
 } from 'lucide-react'
 import {
+  AmbiguousStatement,
+  ExtractionValidationSummary,
   PipelineExecutionResult,
   Requirement,
   SettingsState,
+  SRSContext,
 } from '../types'
 import { LayerStepper } from '../components/LayerStepper'
 import { api } from '../api'
@@ -62,6 +65,10 @@ export const BatchScreen: React.FC<BatchScreenProps> = ({ settings }) => {
   const [file, setFile] = useState<File | null>(null)
   const [docTitle, setDocTitle] = useState('')
   const [requirements, setRequirements] = useState<Requirement[]>([])
+  const [srsContext, setSrsContext] = useState<SRSContext | null>(null)
+  const [extractionSummary, setExtractionSummary] = useState<ExtractionValidationSummary | null>(null)
+  const [ambiguousStatements, setAmbiguousStatements] = useState<AmbiguousStatement[]>([])
+  const [showAmbiguous, setShowAmbiguous] = useState(false)
   const [isParsing, setIsParsing] = useState(false)
   const [parseError, setParseError] = useState<string | null>(null)
 
@@ -105,6 +112,7 @@ export const BatchScreen: React.FC<BatchScreenProps> = ({ settings }) => {
 
   // Table filtering and sorting
   const [searchQuery, setSearchQuery] = useState('')
+  const [typeFilter, setTypeFilter] = useState<'all' | 'functional' | 'non-functional'>('all')
   const [verdictFilter, setVerdictFilter] = useState<'all' | 'validated' | 'rejected' | 'pending'>('all')
   const [decisionFilter, setDecisionFilter] = useState<'all' | 'accepted' | 'rejected' | 'pending_review' | 'edited_by_human'>('all')
   const [sortField, setSortField] = useState<'id' | 'score' | 'defects'>('id')
@@ -195,10 +203,17 @@ export const BatchScreen: React.FC<BatchScreenProps> = ({ settings }) => {
     setFile(uploadedFile)
     setIsParsing(true)
     setParseError(null)
+    setShowAmbiguous(false)
     try {
-      const parsed = await api.parseSrsFile(uploadedFile)
+      const parsed = await api.parseSrsFile(uploadedFile, {
+        provider: settings?.provider,
+        model: settings?.model,
+      })
       setDocTitle(parsed.document_title)
       setRequirements(parsed.requirements)
+      setSrsContext(parsed.srs_context || null)
+      setExtractionSummary(parsed.validation_summary || null)
+      setAmbiguousStatements(parsed.ambiguous_statements || [])
     } catch (err: any) {
       setParseError(err.message || 'Failed to parse file.')
     } finally {
@@ -242,7 +257,7 @@ export const BatchScreen: React.FC<BatchScreenProps> = ({ settings }) => {
     }, 100)
 
     try {
-      const res = await api.startBatchAnalysis(requirements, undefined, {
+      const res = await api.startBatchAnalysis(requirements, srsContext || undefined, {
         provider: settings?.provider || 'mock',
         model: settings?.model,
         temperature: settings?.temperature ?? 0.0,
@@ -284,6 +299,11 @@ export const BatchScreen: React.FC<BatchScreenProps> = ({ settings }) => {
     }
     setResults([])
     setRequirements([])
+    setSrsContext(null)
+    setExtractionSummary(null)
+    setAmbiguousStatements([])
+    setShowAmbiguous(false)
+    setTypeFilter('all')
     setFile(null)
     setDocTitle('')
     setJobProgress(0)
@@ -428,9 +448,17 @@ export const BatchScreen: React.FC<BatchScreenProps> = ({ settings }) => {
   ).filter(({ req, result }) => {
     const matchesSearch =
       req.req_id.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      req.text.toLowerCase().includes(searchQuery.toLowerCase())
+      req.text.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      (req.section || '').toLowerCase().includes(searchQuery.toLowerCase())
 
     if (!matchesSearch) return false
+
+    if (typeFilter !== 'all') {
+      const rtype = (req.req_type || 'Functional').toLowerCase()
+      const isNfr = rtype.includes('non')
+      if (typeFilter === 'functional' && isNfr) return false
+      if (typeFilter === 'non-functional' && !isNfr) return false
+    }
 
     if (verdictFilter !== 'all') {
       const verd = result?.layer4_result?.verdict
@@ -476,7 +504,7 @@ export const BatchScreen: React.FC<BatchScreenProps> = ({ settings }) => {
             Analyze a Full SRS Document
           </h1>
           <p className="text-sm text-slate-500 dark:text-slate-400">
-            Upload a requirements file (.pdf, .md, .txt, .json) or load a built-in dataset to check, fix, and export an updated SRS.
+            Upload a requirements file (.pdf, .docx, .md, .txt, .json) or load a built-in dataset to extract, classify, verify, and export an updated SRS.
           </p>
         </div>
 
@@ -561,7 +589,7 @@ export const BatchScreen: React.FC<BatchScreenProps> = ({ settings }) => {
         <div className="lg:col-span-2 rounded-2xl border-2 border-dashed border-slate-300/90 dark:border-slate-700/80 bg-white/70 dark:bg-slate-900/50 p-8 flex flex-col items-center justify-center text-center relative group hover:border-teal-500/80 dark:hover:border-teal-400/80 hover:bg-teal-50/25 dark:hover:bg-teal-950/15 transition-all duration-200">
           <input
             type="file"
-            accept=".txt,.md,.pdf,.json"
+            accept=".txt,.md,.pdf,.docx,.json"
             onChange={(e) => {
               if (e.target.files && e.target.files[0]) {
                 handleFileUpload(e.target.files[0])
@@ -576,7 +604,7 @@ export const BatchScreen: React.FC<BatchScreenProps> = ({ settings }) => {
             {file ? file.name : 'Drop your SRS file here, or click to browse'}
           </span>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1.5 max-w-sm">
-            Supports <span className="font-mono text-teal-600 dark:text-teal-400">.pdf, .md, .txt</span> documents or <span className="font-mono text-teal-600 dark:text-teal-400">.json</span> requirement lists.
+            Supports <span className="font-mono text-teal-600 dark:text-teal-400">.pdf, .docx, .md, .txt</span> documents or <span className="font-mono text-teal-600 dark:text-teal-400">.json</span> requirement lists.
           </p>
           {isParsing && (
             <div className="mt-4 flex items-center gap-2 text-xs font-semibold text-teal-600 dark:text-teal-400 bg-teal-50 dark:bg-teal-950/50 px-3.5 py-1.5 rounded-full border border-teal-200/60">
@@ -674,6 +702,114 @@ export const BatchScreen: React.FC<BatchScreenProps> = ({ settings }) => {
         <div className="p-4 bg-rose-50 dark:bg-rose-950/40 text-rose-800 dark:text-rose-200 rounded-2xl border border-rose-200 dark:border-rose-900/60 text-xs flex items-center gap-2">
           <AlertCircle className="w-4 h-4 text-rose-500 shrink-0" />
           {parseError}
+        </div>
+      )}
+
+      {/* Extraction & Validation Summary Card */}
+      {extractionSummary && requirements.length > 0 && (
+        <div className="surface-card p-5 space-y-3 animate-fade-in">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2.5 text-xs">
+              <span className="font-display font-bold text-slate-900 dark:text-white">
+                Two-Pass Extraction Summary:
+              </span>
+              <span className="px-2.5 py-1 rounded-lg bg-teal-50 dark:bg-teal-950/60 text-teal-800 dark:text-teal-300 font-semibold border border-teal-200/70 dark:border-teal-800/60">
+                Functional: {extractionSummary.total_functional}
+              </span>
+              <span className="px-2.5 py-1 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 text-indigo-800 dark:text-indigo-300 font-semibold border border-indigo-200/70 dark:border-indigo-800/60">
+                Non-Functional: {extractionSummary.total_non_functional}
+              </span>
+              {typeof extractionSummary.total_rejected === 'number' && extractionSummary.total_rejected > 0 && (
+                <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-medium" title={`Candidates inspected: ${extractionSummary.total_candidates ?? extractionSummary.total_extracted}`}>
+                  Filtered: {extractionSummary.total_rejected} non-req{typeof extractionSummary.total_candidates === 'number' ? ` / ${extractionSummary.total_candidates} scanned` : ''}
+                </span>
+              )}
+              {extractionSummary.duplicates_removed > 0 && (
+                <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-medium">
+                  {extractionSummary.duplicates_removed} duplicates removed
+                </span>
+              )}
+              {ambiguousStatements.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setShowAmbiguous((prev) => !prev)}
+                  className="px-2.5 py-1 rounded-lg bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200/70 dark:border-amber-800/60 font-semibold hover:bg-amber-100 dark:hover:bg-amber-900/50 transition cursor-pointer"
+                >
+                  {ambiguousStatements.length} Ambiguous Flagged ({showAmbiguous ? 'Hide' : 'View'})
+                </button>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 text-[11px]">
+              {extractionSummary.document_structure_type && (
+                <span className="px-2 py-0.5 rounded-full font-medium bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 capitalize">
+                  {extractionSummary.document_structure_type.replace('_', ' ')} SRS
+                </span>
+              )}
+              <span className="px-2 py-0.5 rounded-full font-medium bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                {extractionSummary.extraction_mode === 'llm_two_pass' ? 'LLM Two-Pass' : 'Deterministic Two-Pass'}
+              </span>
+              <span
+                className={`px-2.5 py-0.5 rounded-full font-bold ${
+                  extractionSummary.completeness_status === 'Verified'
+                    ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300'
+                    : 'bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300'
+                }`}
+              >
+                {extractionSummary.completeness_status}
+              </span>
+              {Boolean(extractionSummary.extraction_metadata?.cached) && (
+                <span
+                  className="px-2 py-0.5 rounded-full font-bold bg-teal-100 text-teal-800 dark:bg-teal-950/70 dark:text-teal-300 flex items-center gap-1"
+                  title={`Deterministic content cache hit (hash: ${String(extractionSummary.extraction_metadata?.document_hash || '').slice(0, 8)})`}
+                >
+                  <span>⚡</span> Deterministic Cache Hit
+                </span>
+              )}
+            </div>
+          </div>
+
+          {(extractionSummary.phase_breakdown || extractionSummary.confidence_note) && (
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400 pt-1">
+              <div className="flex flex-wrap items-center gap-2">
+                {typeof extractionSummary.missing_source_count === 'number' && (
+                  <span>Missing source: <strong className="text-slate-700 dark:text-slate-200">{extractionSummary.missing_source_count}</strong></span>
+                )}
+                {extractionSummary.phase_breakdown && Object.entries(extractionSummary.phase_breakdown)
+                  .filter(([k]) => k !== 'Unspecified')
+                  .map(([phase, cnt]) => (
+                    <span key={phase} className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800/80 text-slate-700 dark:text-slate-300 font-medium">
+                      {phase}: {cnt}
+                    </span>
+                  ))}
+              </div>
+              {extractionSummary.confidence_note && (
+                <span className="italic">{extractionSummary.confidence_note}</span>
+              )}
+            </div>
+          )}
+
+          {showAmbiguous && ambiguousStatements.length > 0 && (
+            <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2 text-xs">
+              <div className="font-semibold text-amber-800 dark:text-amber-300">
+                Ambiguous / Incomplete Statements Excluded from Extraction:
+              </div>
+              {ambiguousStatements.map((amb, idx) => (
+                <div
+                  key={idx}
+                  className="p-3 rounded-xl bg-amber-50/60 dark:bg-amber-950/30 border border-amber-200/70 dark:border-amber-900/50 space-y-1"
+                >
+                  <div className="font-medium text-slate-800 dark:text-slate-100">{amb.text}</div>
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                    {amb.source_section ? `Section: ${amb.source_section}` : ''}
+                    {amb.source_page ? ` (p. ${amb.source_page})` : ''}
+                    {' — '}
+                    {amb.reason}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
@@ -972,6 +1108,16 @@ export const BatchScreen: React.FC<BatchScreenProps> = ({ settings }) => {
             <Filter className="w-3.5 h-3.5" /> Filter:
           </span>
           <select
+            value={typeFilter}
+            onChange={(e) => setTypeFilter(e.target.value as any)}
+            className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-medium"
+          >
+            <option value="all">All Types</option>
+            <option value="functional">Functional Only</option>
+            <option value="non-functional">Non-Functional Only</option>
+          </select>
+
+          <select
             value={verdictFilter}
             onChange={(e) => setVerdictFilter(e.target.value as any)}
             className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-medium"
@@ -1067,8 +1213,28 @@ export const BatchScreen: React.FC<BatchScreenProps> = ({ settings }) => {
                         if (result) setSelectedResult(result)
                       }}
                     >
-                      <td className="p-3.5 font-mono whitespace-nowrap">
-                        <div className="font-bold text-teal-700 dark:text-teal-400">{req.req_id}</div>
+                      <td className="p-3.5 font-mono whitespace-nowrap align-top">
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-bold text-teal-700 dark:text-teal-400">{req.req_id}</span>
+                          {req.req_type && (
+                            <span
+                              className={`text-[9px] font-sans font-bold uppercase px-1.5 py-0.5 rounded ${
+                                req.req_type.toLowerCase().includes('non')
+                                  ? 'bg-indigo-100 text-indigo-800 dark:bg-indigo-950/70 dark:text-indigo-300'
+                                  : 'bg-teal-100 text-teal-800 dark:bg-teal-950/70 dark:text-teal-300'
+                              }`}
+                            >
+                              {req.req_type.toLowerCase().includes('non') ? 'NFR' : 'FR'}
+                            </span>
+                          )}
+                        </div>
+                        {(req.section || req.source_page || req.implementation_phase || req.source_type) && (
+                          <div className="text-[10px] text-slate-400 dark:text-slate-500 mt-0.5 font-sans max-w-[190px] truncate" title={[req.section, req.implementation_phase, req.source_type].filter(Boolean).join(' · ')}>
+                            {req.section || ''}
+                            {req.source_page ? ` · p.${req.source_page}` : ''}
+                            {req.implementation_phase ? ` · ${req.implementation_phase}` : ''}
+                          </div>
+                        )}
                         {showExecutionTime && result && result.execution_time_seconds > 0 ? (
                           <div className="text-[10px] text-slate-400 dark:text-slate-500 flex items-center gap-1 mt-0.5 font-sans">
                             <Clock className="w-2.5 h-2.5 text-teal-500" />

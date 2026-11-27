@@ -78,38 +78,19 @@ def list_projects_summary():
 
 
 def extract_text_from_file(file_path: Path) -> str:
-    """Extracts raw text from a PDF or Markdown file."""
-    ext = file_path.suffix.lower()
-    if ext == ".pdf":
-        doc = fitz.open(file_path)
-        return "\n\n".join(page.get_text() for page in doc)
-    elif ext == ".md":
-        return file_path.read_text(encoding="utf-8", errors="ignore")
-    return ""
+    """Extracts layout-normalized text from a PDF, DOCX, Markdown, or text file."""
+    from srs_evolution.document_parser import DocumentParser
+    return DocumentParser().parse_file(file_path).combined_normalized_text
 
 
 def extract_candidate_requirements(text: str) -> List[str]:
     """
-    Extracts sentences containing normative keywords ('shall', 'must')
-    that qualify as requirement statements under ISO/IEC/IEEE 29148.
+    Extracts requirement statements using the two-pass semantic SRSRequirementExtractor
+    while preserving exact List[str] return signature for CLI & MCP diagnostics.
     """
-    # Normalize whitespace
-    clean_text = re.sub(r"\r\n", "\n", text)
-    # Split roughly by sentence boundaries while preserving clauses
-    sentences = re.split(r"(?<=[.!?])\s+(?=[A-Z0-9])", clean_text)
-    requirements = []
-
-    for s in sentences:
-        s_clean = s.strip().replace("\n", " ")
-        s_clean = re.sub(r"\s+", " ", s_clean)
-        # Check for normative requirement statements
-        if re.search(r"\b(shall|shall not|must|must not)\b", s_clean, re.IGNORECASE):
-            # Exclude short fragments, table headers, or boilerplate
-            if 30 < len(s_clean) < 450:
-                if not any(stop in s_clean.lower() for stop in ["this standard specifies", "copyright", "all rights reserved"]):
-                    requirements.append(s_clean)
-
-    return requirements
+    from srs_evolution.extractor import SRSRequirementExtractor
+    res = SRSRequirementExtractor().extract_from_text(text)
+    return [r.requirement_text for r in res.requirements]
 
 
 def inspect_project(project_folder_name: str):

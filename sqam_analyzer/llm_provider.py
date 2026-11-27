@@ -57,7 +57,12 @@ def extract_json_from_response(raw_text: str) -> Dict[str, Any]:
         try:
             return json.loads(json_candidate)
         except json.JSONDecodeError:
-            pass
+            # Attempt cleanup of trailing commas before } or ]
+            cleaned = re.sub(r",\s*([\]}])", r"\1", json_candidate)
+            try:
+                return json.loads(cleaned)
+            except json.JSONDecodeError:
+                pass
 
     raise ValueError(f"Could not extract valid JSON from LLM response:\n{raw_text[:500]}...")
 
@@ -72,8 +77,10 @@ class BaseLLMClient(ABC):
         user_prompt: str,
         temperature: float = 0.0,
         max_tokens: int = 2048,
+        seed: Optional[int] = 42,
+        **kwargs: Any,
     ) -> str:
-        """Generates raw text response."""
+        """Generates raw text response with deterministic seed and sampling configuration."""
         pass
 
     def generate_structured(
@@ -82,6 +89,9 @@ class BaseLLMClient(ABC):
         user_prompt: str,
         schema_class: Type[T],
         temperature: float = 0.0,
+        max_tokens: int = 2048,
+        seed: Optional[int] = 42,
+        **kwargs: Any,
     ) -> T:
         """
         Generates a response adhering strictly to the provided Pydantic schema class.
@@ -91,6 +101,9 @@ class BaseLLMClient(ABC):
             system_prompt=system_prompt,
             user_prompt=user_prompt,
             temperature=temperature,
+            max_tokens=max_tokens,
+            seed=seed,
+            **kwargs,
         )
         data = extract_json_from_response(raw_text)
         return schema_class.model_validate(data)
@@ -112,6 +125,7 @@ class OpenAILLMClient(BaseLLMClient):
         api_key: Optional[str] = None,
         base_url: Optional[str] = None,
         timeout: float = 60.0,
+        seed: Optional[int] = 42,
     ):
         try:
             from openai import OpenAI
@@ -125,6 +139,7 @@ class OpenAILLMClient(BaseLLMClient):
                 "Please set OPENAI_API_KEY in your environment or .env file, or provide base_url for local models."
             )
         self.model_name = model_name
+        self.seed = seed
         self.client = OpenAI(api_key=resolved_key or "EMPTY", base_url=base_url, timeout=timeout)
 
     def generate_text(
@@ -133,17 +148,23 @@ class OpenAILLMClient(BaseLLMClient):
         user_prompt: str,
         temperature: float = 0.0,
         max_tokens: int = 2048,
+        seed: Optional[int] = 42,
+        **kwargs: Any,
     ) -> str:
-        response = self.client.chat.completions.create(
-            model=self.model_name,
-            messages=[
+        eff_seed = seed if seed is not None else self.seed
+        call_kwargs: Dict[str, Any] = {
+            "model": self.model_name,
+            "messages": [
                 {"role": "system", "content": system_prompt},
                 {"role": "user", "content": user_prompt},
             ],
-            temperature=temperature,
-            max_tokens=max_tokens,
-            response_format={"type": "json_object"},
-        )
+            "temperature": temperature,
+            "max_tokens": max_tokens,
+            "response_format": {"type": "json_object"},
+        }
+        if eff_seed is not None:
+            call_kwargs["seed"] = eff_seed
+        response = self.client.chat.completions.create(**call_kwargs)
         return response.choices[0].message.content or ""
 
 
@@ -160,6 +181,7 @@ class GeminiLLMClient(BaseLLMClient):
         self,
         model_name: str = "gemini-2.5-flash",
         api_key: Optional[str] = None,
+        seed: Optional[int] = 42,
     ):
         try:
             from google import genai
@@ -176,6 +198,7 @@ class GeminiLLMClient(BaseLLMClient):
             )
         self.client = genai.Client(api_key=resolved_key)
         self.model_name = model_name
+        self.seed = seed
 
     def generate_text(
         self,
@@ -183,15 +206,25 @@ class GeminiLLMClient(BaseLLMClient):
         user_prompt: str,
         temperature: float = 0.0,
         max_tokens: int = 2048,
+        seed: Optional[int] = 42,
+        **kwargs: Any,
     ) -> str:
         import re
         import time
-        config = self._types.GenerateContentConfig(
-            system_instruction=system_prompt,
-            temperature=temperature,
-            max_output_tokens=max_tokens,
-            response_mime_type="application/json",
-        )
+        eff_seed = seed if seed is not None else self.seed
+        config_kwargs: Dict[str, Any] = {
+            "system_instruction": system_prompt,
+            "temperature": temperature,
+            "max_output_tokens": max_tokens,
+            "response_mime_type": "application/json",
+        }
+        if eff_seed is not None:
+            config_kwargs["seed"] = eff_seed
+        if temperature == 0.0:
+            config_kwargs["top_p"] = 1.0
+            config_kwargs["top_k"] = 1
+
+        config = self._types.GenerateContentConfig(**config_kwargs)
 
         max_retries = 8
         backoff = 3.0
@@ -233,8 +266,9 @@ class LangChainLLMClient(BaseLLMClient):
     Allows drop-in integration with existing LangChain pipelines and agent ecosystems.
     """
 
-    def __init__(self, chat_model: Any):
+    def __init__(self, chat_model: Any, seed: Optional[int] = 42):
         self.chat_model = chat_model
+        self.seed = seed
 
     def generate_text(
         self,
@@ -242,6 +276,8 @@ class LangChainLLMClient(BaseLLMClient):
         user_prompt: str,
         temperature: float = 0.0,
         max_tokens: int = 2048,
+        seed: Optional[int] = 42,
+        **kwargs: Any,
     ) -> str:
         from langchain_core.messages import HumanMessage, SystemMessage
 
@@ -258,6 +294,9 @@ class LangChainLLMClient(BaseLLMClient):
         user_prompt: str,
         schema_class: Type[T],
         temperature: float = 0.0,
+        max_tokens: int = 2048,
+        seed: Optional[int] = 42,
+        **kwargs: Any,
     ) -> T:
         # Check if the LangChain model supports native structured output
         if hasattr(self.chat_model, "with_structured_output"):
@@ -272,7 +311,7 @@ class LangChainLLMClient(BaseLLMClient):
             except Exception as e:
                 logger.warning("with_structured_output failed (%s), falling back to JSON parsing", e)
 
-        return super().generate_structured(system_prompt, user_prompt, schema_class, temperature)
+        return super().generate_structured(system_prompt, user_prompt, schema_class, temperature, max_tokens=max_tokens, seed=seed, **kwargs)
 
 
 # ---------------------------------------------------------------------------
@@ -294,6 +333,8 @@ class MockLLMClient(BaseLLMClient):
         user_prompt: str,
         temperature: float = 0.0,
         max_tokens: int = 2048,
+        seed: Optional[int] = 42,
+        **kwargs: Any,
     ) -> str:
         # Check if a custom scripted response matches
         for key, response in self.custom_responses.items():
@@ -545,11 +586,13 @@ def resolve_llm_client(
     provider: Optional[str] = None,
     model: Optional[str] = None,
     allow_mock: bool = False,
+    seed: Optional[int] = 42,
 ) -> BaseLLMClient:
     """
     Resolves the required LLM client.
     Because this is an LLM-Based Quality Analyzer, a live LLM is compulsory.
     Auto-detects between Google Gemini and OpenAI if provider is not explicitly set.
+    Pins seed=42 for deterministic reproducibility.
     """
     p = (provider or "").strip().lower()
 
@@ -563,19 +606,19 @@ def resolve_llm_client(
         return MockLLMClient()
 
     if p == "gemini":
-        return GeminiLLMClient(model_name=model or "gemini-2.5-flash")
+        return GeminiLLMClient(model_name=model or "gemini-2.5-flash", seed=seed)
 
     if p == "openai":
-        return OpenAILLMClient(model_name=model or "gpt-4o")
+        return OpenAILLMClient(model_name=model or "gpt-4o", seed=seed)
 
     # If provider is not specified, auto-detect available keys
     gemini_key = os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
     openai_key = os.getenv("OPENAI_API_KEY")
 
     if gemini_key:
-        return GeminiLLMClient(model_name=model or "gemini-2.5-flash")
+        return GeminiLLMClient(model_name=model or "gemini-2.5-flash", seed=seed)
     elif openai_key:
-        return OpenAILLMClient(model_name=model or "gpt-4o")
+        return OpenAILLMClient(model_name=model or "gpt-4o", seed=seed)
     else:
         raise ValueError(
             "\n" + "=" * 76 + "\n"

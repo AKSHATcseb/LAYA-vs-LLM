@@ -77,10 +77,18 @@ class HumanDecisionStatus(str, Enum):
 
 class Requirement(BaseModel):
     """Represents a software requirement under analysis."""
-    req_id: str = Field(..., description="Unique identifier (e.g. 'REQ-001', 'SEC-04')")
+    req_id: str = Field(..., description="Unique identifier (e.g. 'REQ-001', 'FR-01', 'NFR-01')")
     text: str = Field(..., description="The raw requirement statement")
-    req_type: str = Field(default="Functional", description="Type (Functional, Performance, Security, Interface, etc.)")
+    req_type: str = Field(default="Functional", description="Primary classification ('Functional' or 'Non-Functional', etc.)")
+    category: Optional[str] = Field(default=None, description="Granular category ('Functional', 'Non-Functional', 'Interface', 'Data', 'Security', 'Performance', 'Constraint')")
     section: Optional[str] = Field(default=None, description="Section or feature module within the SRS")
+    original_id: Optional[str] = Field(default=None, description="Original ID/numbering from source SRS (e.g. '2.1', 'OSR-001')")
+    source_page: Optional[int] = Field(default=None, description="1-based source page number in PDF/document if available")
+    source_type: Optional[str] = Field(default=None, description="Structural origin ('paragraph', 'table', 'bullet', 'numbered_list', 'list_item')")
+    implementation_phase: Optional[str] = Field(default=None, description="Implementation phase convention (e.g. 'Phase 1 (SHALL)', 'Phase 2 (SHOULD)', 'Phase 3+ (MAY)')")
+    confidence: Optional[float] = Field(default=None, ge=0.0, le=1.0, description="Heuristic extraction alignment score")
+    validation_status: Optional[str] = Field(default=None, description="Pre-storage validation status ('verified', 'ambiguous', 'rejected')")
+    sub_type: Optional[str] = Field(default=None, description="Finer semantic category (e.g. 'Performance', 'Security', 'Constraint', 'Interface')")
 
 
 class SRSContext(BaseModel):

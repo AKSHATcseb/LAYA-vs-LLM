@@ -202,6 +202,64 @@ def test_batch_parse_text():
     assert data["total_count"] == 2
     assert len(data["requirements"]) == 2
     assert data["requirements"][0]["req_id"] == "REQ-01"
+    assert data["requirements"][0]["req_type"] == "Functional"
+    assert data["requirements"][1]["req_id"] == "REQ-02"
+    assert data["requirements"][1]["req_type"] == "Non-Functional"
+    assert data["validation_summary"]["total_functional"] == 1
+    assert data["validation_summary"]["total_non_functional"] == 1
+    assert len(data["extracted_requirements"]) == 2
+    assert data["srs_context"]["document_title"] == "Test Specs"
+
+
+def test_batch_parse_docx_upload_and_filtering():
+    import io
+    docx_mod = pytest.importorskip("docx")
+
+    doc = docx_mod.Document()
+    doc.add_heading("Cloud Storage Gateway SRS", level=1)
+    doc.add_heading("1.2 Background", level=2)
+    doc.add_paragraph("This project modernizes archival object routing for hospital teams.")
+    doc.add_heading("1.3 Definitions", level=2)
+    doc.add_paragraph("SLA: Service Level Agreement governing latency.")
+
+    doc.add_heading("3. Specific Requirements", level=2)
+    doc.add_paragraph("GW-01: The system shall archive incoming files across:")
+    doc.add_paragraph("Primary SSD tier", style="List Bullet")
+    doc.add_paragraph("Cold object glacier tier", style="List Bullet")
+
+    tbl = doc.add_table(rows=3, cols=2)
+    tbl.rows[0].cells[0].text = "Requirement ID"
+    tbl.rows[0].cells[1].text = "Description"
+    tbl.rows[1].cells[0].text = "GW-FR-02"
+    tbl.rows[1].cells[1].text = "The system shall send webhook alerts when upload validation completes."
+    tbl.rows[2].cells[0].text = "GW-NFR-01"
+    tbl.rows[2].cells[1].text = "The gateway shall sustain 99.95% uptime across redundant availability zones."
+
+    buf = io.BytesIO()
+    doc.save(buf)
+    buf.seek(0)
+
+    res = client.post(
+        "/api/batch/parse",
+        files={
+            "file": (
+                "gateway_srs.docx",
+                buf.getvalue(),
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            )
+        },
+    )
+    assert res.status_code == 200
+    data = res.json()
+    assert data["total_count"] == 3
+    by_id = {r["req_id"]: r for r in data["requirements"]}
+    assert by_id["GW-01"]["req_type"] == "Functional"
+    assert "Primary SSD tier" in by_id["GW-01"]["text"]
+    assert by_id["GW-FR-02"]["req_type"] == "Functional"
+    assert by_id["GW-NFR-01"]["req_type"] == "Non-Functional"
+    assert "SLA" in data["srs_context"]["glossary"]
+    assert data["validation_summary"]["total_functional"] == 2
+    assert data["validation_summary"]["total_non_functional"] == 1
 
 
 def test_export_json_csv_and_pdf():

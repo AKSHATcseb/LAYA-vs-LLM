@@ -23,7 +23,78 @@ export interface Requirement {
   req_id: string
   text: string
   req_type?: string
+  category?: string | null
   section?: string | null
+  original_id?: string | null
+  source_page?: number | null
+  source_type?: string | null
+  implementation_phase?: string | null
+  confidence?: number | null
+  validation_status?: string | null
+  sub_type?: string | null
+}
+
+export interface AmbiguousStatement {
+  text: string
+  reason: string
+  source_section?: string | null
+  source_page?: number | null
+}
+
+export interface ExtractionValidationSummary {
+  total_functional: number
+  total_non_functional: number
+  total_other_categories?: number
+  total_extracted: number
+  total_candidates?: number
+  total_rejected?: number
+  total_ambiguous: number
+  duplicates_removed: number
+  unsupported_filtered: number
+  pass2_additions: number
+  reclassified_count: number
+  missing_source_count?: number
+  document_structure_type?: string
+  extraction_strategy?: string
+  extraction_mode: string
+  completeness_status: string
+  category_breakdown?: Record<string, number>
+  phase_breakdown?: Record<string, number>
+  confidence_note?: string
+  ocr_status?: string
+  ocr_pages?: number[]
+  notes: string[]
+  extraction_metadata?: Record<string, unknown> | null
+}
+
+export interface ExtractedRequirementRecord {
+  requirement_id: string
+  original_id?: string | null
+  requirement_text: string
+  requirement_type: 'Functional' | 'Non-Functional' | string
+  category?: string
+  sub_type?: string | null
+  source_section: string
+  source_page?: number | null
+  source_type?: string
+  implementation_phase?: string | null
+  confidence: number
+  validation_status?: string
+  validation_notes?: string | null
+  evidence_text?: string | null
+}
+
+export interface BatchParseResponse {
+  document_title: string
+  requirements: Requirement[]
+  total_count: number
+  extracted_requirements?: ExtractedRequirementRecord[]
+  ambiguous_statements?: AmbiguousStatement[]
+  validation_summary?: ExtractionValidationSummary | null
+  document_structure?: Record<string, unknown> | null
+  conventions?: Record<string, string>
+  srs_context?: SRSContext | null
+  extraction_metadata?: Record<string, unknown> | null
 }
 
 export interface SRSContext {

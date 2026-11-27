@@ -25,9 +25,12 @@ from sqam_analyzer.models import (
     SRSContext,
 )
 from srs_evolution.aligner import SRSParser
+from srs_evolution.extractor import SRSRequirementExtractor, validate_extracted_requirements
+from srs_evolution.models import SRSExtractionResult
 from api.routes.analyze import AnalysisOptions, get_fallback_srs_context
 from api.services.pipeline_service import (
     batch_jobs,
+    get_llm_client,
     get_pipeline,
     saved_results,
     settings,
@@ -41,6 +44,86 @@ class BatchParseResponse(BaseModel):
     document_title: str
     requirements: List[Requirement]
     total_count: int
+    extracted_requirements: List[Dict[str, Any]] = Field(default_factory=list)
+    ambiguous_statements: List[Dict[str, Any]] = Field(default_factory=list)
+    validation_summary: Optional[Dict[str, Any]] = None
+    document_structure: Optional[Dict[str, Any]] = None
+    conventions: Dict[str, str] = Field(default_factory=dict)
+    srs_context: Optional[SRSContext] = None
+    extraction_metadata: Optional[Dict[str, Any]] = None
+
+
+def _build_parse_response(
+    extraction: SRSExtractionResult,
+    document_title: str,
+) -> BatchParseResponse:
+    """Validates and converts an SRSExtractionResult into BatchParseResponse preserving traceability & context."""
+    validated_reqs, _rejected = validate_extracted_requirements(extraction.requirements)
+    reqs: List[Requirement] = []
+    seen_ids = set()
+
+    for er in validated_reqs:
+        base_id = er.original_id if er.original_id else er.requirement_id
+        req_id = base_id
+        if req_id in seen_ids:
+            req_id = er.requirement_id
+        if req_id in seen_ids:
+            req_id = f"{er.requirement_id}-{len(seen_ids)+1}"
+        seen_ids.add(req_id)
+
+        reqs.append(
+            Requirement(
+                req_id=req_id,
+                text=er.requirement_text,
+                req_type=er.requirement_type,
+                category=er.category,
+                section=er.source_section,
+                original_id=er.original_id,
+                source_page=er.source_page,
+                source_type=er.source_type,
+                implementation_phase=er.implementation_phase,
+                confidence=er.confidence,
+                validation_status=er.validation_status,
+                sub_type=er.sub_type,
+            )
+        )
+
+    srs_ctx = SRSContext(
+        document_title=document_title or extraction.document_title,
+        domain_summary=extraction.domain_summary or f"Software Requirements Specification for {document_title}.",
+        surrounding_requirements=extraction.surrounding_requirements[:15],
+        glossary=extraction.glossary,
+        applicable_standards=["ISO/IEC/IEEE 29148:2018"],
+    )
+
+    return BatchParseResponse(
+        document_title=document_title,
+        requirements=reqs,
+        total_count=len(reqs),
+        extracted_requirements=[r.model_dump() for r in validated_reqs],
+        ambiguous_statements=[a.model_dump() for a in extraction.ambiguous_statements],
+        validation_summary=extraction.validation_summary.model_dump(),
+        document_structure=extraction.document_structure,
+        conventions=extraction.conventions,
+        srs_context=srs_ctx,
+        extraction_metadata=extraction.extraction_metadata,
+    )
+
+
+def _resolve_optional_extractor_llm(
+    provider: Optional[str] = None,
+    model: Optional[str] = None,
+):
+    """Returns a live LLM client for extraction when configured (non-mock), else None."""
+    eff_provider = (provider or settings.provider or "mock").strip().lower()
+    if eff_provider == "mock":
+        return None
+    eff_model = model or settings.model
+    try:
+        return get_llm_client(provider=eff_provider, model=eff_model)
+    except Exception as exc:
+        logger.warning("Could not initialize '%s' LLM for document extraction (%s); falling back to deterministic extractor.", eff_provider, exc)
+        return None
 
 
 class StartBatchRequest(BaseModel):
@@ -159,12 +242,23 @@ def run_batch_job_sync(
 
 
 @router.post("/parse", response_model=BatchParseResponse)
-async def parse_srs_file(file: UploadFile = File(...)):
+async def parse_srs_file(
+    file: UploadFile = File(...),
+    provider: Optional[str] = Form(None),
+    model: Optional[str] = Form(None),
+):
     """
-    Parses an uploaded SRS file (.txt, .md, .pdf, or .json) into structured Requirements.
+    Parses an uploaded SRS file (.txt, .md, .pdf, .docx, or .json) into structured
+    Functional and Non-Functional Requirements via two-pass extraction.
     """
     filename = file.filename or "uploaded_srs.txt"
     suffix = Path(filename).suffix.lower()
+
+    if suffix not in (".json", ".pdf", ".docx", ".md", ".markdown", ".txt", ""):
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unsupported file type '{suffix}'. Supported formats: .pdf, .docx, .md, .txt, .json",
+        )
 
     content = await file.read()
 
@@ -172,11 +266,11 @@ async def parse_srs_file(file: UploadFile = File(...)):
     if suffix == ".json":
         try:
             raw_json = json.loads(content.decode("utf-8"))
+            items = raw_json.get("requirements", raw_json) if isinstance(raw_json, dict) else raw_json
             parsed_reqs: List[Requirement] = []
-            if isinstance(raw_json, list):
-                for idx, item in enumerate(raw_json):
+            if isinstance(items, list):
+                for idx, item in enumerate(items):
                     if isinstance(item, dict):
-                        # Support benchmark pair schema or plain requirement schema
                         if "v1" in item and isinstance(item["v1"], dict):
                             v1 = item["v1"]
                             parsed_reqs.append(Requirement(
@@ -185,18 +279,33 @@ async def parse_srs_file(file: UploadFile = File(...)):
                                 req_type=v1.get("req_type", "Functional"),
                                 section=v1.get("section"),
                             ))
+                        elif "requirement_text" in item:
+                            parsed_reqs.append(Requirement(
+                                req_id=item.get("original_id") or item.get("requirement_id") or f"REQ-{idx+1}",
+                                text=item["requirement_text"],
+                                req_type=item.get("requirement_type", "Functional"),
+                                section=item.get("source_section"),
+                                original_id=item.get("original_id"),
+                                source_page=item.get("source_page"),
+                                confidence=item.get("confidence"),
+                                sub_type=item.get("sub_type"),
+                            ))
                         elif "req_id" in item and "text" in item:
                             parsed_reqs.append(Requirement(
                                 req_id=item["req_id"],
                                 text=item["text"],
                                 req_type=item.get("req_type", "Functional"),
                                 section=item.get("section"),
+                                original_id=item.get("original_id"),
+                                source_page=item.get("source_page"),
+                                confidence=item.get("confidence"),
                             ))
                         elif "text" in item:
                             parsed_reqs.append(Requirement(
                                 req_id=f"REQ-{idx+1}",
                                 text=item["text"],
-                                req_type="Functional",
+                                req_type=item.get("req_type", "Functional"),
+                                section=item.get("section"),
                             ))
             return BatchParseResponse(
                 document_title=filename,
@@ -206,28 +315,16 @@ async def parse_srs_file(file: UploadFile = File(...)):
         except Exception as e:
             raise HTTPException(status_code=400, detail=f"Failed to parse JSON benchmark: {e}")
 
-    # Text, Markdown, or PDF
-    with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
+    # PDF, DOCX, Markdown, or Text
+    with tempfile.NamedTemporaryFile(delete=False, suffix=suffix or ".txt") as tmp:
         tmp.write(content)
         tmp_path = tmp.name
 
     try:
-        parser = SRSParser()
-        units = parser.parse_document(Path(tmp_path), version_label="N")
-        reqs = [
-            Requirement(
-                req_id=u.req_id,
-                text=u.text,
-                section=u.section,
-                req_type="Functional",
-            )
-            for u in units
-        ]
-        return BatchParseResponse(
-            document_title=Path(filename).stem,
-            requirements=reqs,
-            total_count=len(reqs),
-        )
+        llm_client = _resolve_optional_extractor_llm(provider=provider, model=model)
+        extractor = SRSRequirementExtractor(llm_client=llm_client)
+        extraction = extractor.extract_from_file(Path(tmp_path), temperature=0.0)
+        return _build_parse_response(extraction, Path(filename).stem)
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Failed to parse file: {exc}")
     finally:
@@ -238,38 +335,53 @@ async def parse_srs_file(file: UploadFile = File(...)):
 
 
 @router.post("/parse-text", response_model=BatchParseResponse)
-def parse_raw_text(text: str = Form(...), title: Optional[str] = Form(None)):
+def parse_raw_text(
+    text: str = Form(...),
+    title: Optional[str] = Form(None),
+    provider: Optional[str] = Form(None),
+    model: Optional[str] = Form(None),
+):
     """
-    Parses pasted raw specification text into structured requirements.
+    Parses pasted raw specification text into structured Functional/Non-Functional requirements.
     """
     try:
-        parser = SRSParser()
-        units = parser.parse_text(text, version_label="N")
-        reqs = [
-            Requirement(
-                req_id=u.req_id,
-                text=u.text,
-                section=u.section,
-                req_type="Functional",
-            )
-            for u in units
-        ]
-        return BatchParseResponse(
-            document_title=title or "Pasted Specification",
-            requirements=reqs,
-            total_count=len(reqs),
-        )
+        doc_title = title or "Pasted Specification"
+        llm_client = _resolve_optional_extractor_llm(provider=provider, model=model)
+        extractor = SRSRequirementExtractor(llm_client=llm_client)
+        extraction = extractor.extract_from_text(text, title=doc_title, temperature=0.0)
+        return _build_parse_response(extraction, doc_title)
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Failed to parse text: {exc}")
+
+
+@router.get("/cache-stats")
+def get_batch_cache_stats():
+    """Returns statistics for content-addressed extraction cache."""
+    from srs_evolution.extraction_cache import get_extraction_cache
+    return get_extraction_cache().get_stats()
+
+
+@router.post("/clear-cache")
+def clear_batch_cache():
+    """Clears the content-addressed extraction cache."""
+    from srs_evolution.extraction_cache import get_extraction_cache
+    get_extraction_cache().clear()
+    return {"status": "success", "message": "Extraction cache successfully cleared."}
+
+
+def _filter_valid_batch_requirements(requirements: List[Requirement]) -> List[Requirement]:
+    """Pre-storage sanity guard ensuring only non-empty valid requirements enter batch execution."""
+    return [r for r in requirements if r.text and len(r.text.strip()) >= 6 and r.req_id]
 
 
 @router.post("/start", response_model=Dict[str, str])
 def start_batch_analysis(payload: StartBatchRequest, background_tasks: BackgroundTasks):
     """
-    Spawns an asynchronous batch analysis job and returns the job_id immediately.
+    Spawns an asynchronous batch analysis job after validating confirmed requirements.
     """
-    if not payload.requirements:
-        raise HTTPException(status_code=400, detail="Requirement list cannot be empty.")
+    valid_reqs = _filter_valid_batch_requirements(payload.requirements)
+    if not valid_reqs:
+        raise HTTPException(status_code=400, detail="Requirement list contains no valid requirements.")
 
     job_id = str(uuid.uuid4())
     context = payload.srs_context or get_fallback_srs_context()
@@ -281,7 +393,7 @@ def start_batch_analysis(payload: StartBatchRequest, background_tasks: Backgroun
     batch_jobs[job_id] = {
         "job_id": job_id,
         "status": "queued",
-        "total_requirements": len(payload.requirements),
+        "total_requirements": len(valid_reqs),
         "processed_count": 0,
         "progress_percentage": 0.0,
         "current_req_id": None,
@@ -299,7 +411,7 @@ def start_batch_analysis(payload: StartBatchRequest, background_tasks: Backgroun
     background_tasks.add_task(
         run_batch_job_sync,
         job_id=job_id,
-        requirements=payload.requirements,
+        requirements=valid_reqs,
         context=context,
         options=options,
     )

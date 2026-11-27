@@ -2,6 +2,7 @@
 pydantic>=2.5.0
 rich>=13.0.0
 pymupdf>=1.23.0
+python-docx>=1.1.0
 python-dotenv>=1.0.0
 
 # Compulsory LLM Providers (At least one API backend is required)

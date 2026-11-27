@@ -67,6 +67,94 @@ class RequirementUnit(BaseModel):
         default=False,
         description="True if requirement ID was synthetically generated (untagged requirement); False if explicit in document"
     )
+    req_type: str = Field(default="Functional", description="Classification: 'Functional' or 'Non-Functional'")
+    sub_type: Optional[str] = Field(default=None, description="Semantic subtype (e.g. 'Performance', 'Security', 'Constraint')")
+    original_id: Optional[str] = Field(default=None, description="Original explicit ID/numbering from document if present")
+    source_page: Optional[int] = Field(default=None, description="1-based page number if available")
+    confidence: float = Field(default=1.0, ge=0.0, le=1.0, description="Extraction confidence score")
+    requirement_id: Optional[str] = Field(default=None, description="Canonical sequential ID (e.g. 'FR-01', 'NFR-01')")
+
+
+class ExtractedRequirement(BaseModel):
+    """Strict extracted requirement record adhering to structured SRS extraction schema."""
+    requirement_id: str = Field(..., description="Assigned application ID (e.g. 'FR-01', 'NFR-01')")
+    original_id: Optional[str] = Field(default=None, description="Original ID or subsection number in SRS if explicitly present")
+    requirement_text: str = Field(..., description="Original requirement statement preserving exact meaning")
+    requirement_type: str = Field(..., description="Top-level compatibility type: 'Functional' or 'Non-Functional'")
+    category: str = Field(
+        default="Functional",
+        description="Granular semantic category ('Functional', 'Non-Functional', 'Interface', 'Data', 'Security', 'Performance', 'Constraint', 'Other')",
+    )
+    sub_type: Optional[str] = Field(default=None, description="Semantic subtype (e.g. 'Performance', 'Security', 'Constraint', 'Interface')")
+    source_section: str = Field(default="General Requirements", description="Section heading where requirement was found")
+    source_page: Optional[int] = Field(default=None, description="1-based page number if known")
+    source_type: str = Field(default="paragraph", description="Structural source ('paragraph', 'table', 'list_item', 'bullet', 'numbered_list')")
+    implementation_phase: Optional[str] = Field(
+        default=None,
+        description="Extracted phase convention (e.g. 'Phase 1 (SHALL)', 'Phase 2 (SHOULD)', 'Phase 3+ (MAY)')",
+    )
+    confidence: float = Field(default=0.9, ge=0.0, le=1.0, description="Heuristic alignment quality score (0.0 to 1.0)")
+    validation_status: str = Field(default="verified", description="'verified', 'ambiguous', or 'rejected'")
+    validation_notes: Optional[str] = Field(default=None, description="Validation or rejection rationale if applicable")
+    evidence_text: Optional[str] = Field(default=None, description="Exact supporting verbatim excerpt from the document")
+
+
+class AmbiguousStatement(BaseModel):
+    """Statement flagged during Pass 2 because it lacks clear obligation/specification criteria."""
+    text: str
+    reason: str
+    source_section: Optional[str] = None
+    source_page: Optional[int] = None
+
+
+class ExtractionValidationSummary(BaseModel):
+    """Multi-stage verification, completeness, and quality-check summary."""
+    total_functional: int = 0
+    total_non_functional: int = 0
+    total_other_categories: int = 0
+    total_extracted: int = 0
+    total_candidates: int = 0
+    total_rejected: int = 0
+    total_ambiguous: int = 0
+    duplicates_removed: int = 0
+    unsupported_filtered: int = 0
+    pass2_additions: int = 0
+    reclassified_count: int = 0
+    missing_source_count: int = 0
+    document_structure_type: str = "semi_structured"
+    extraction_strategy: str = "section_aware_adaptive"
+    extraction_mode: str = "deterministic_two_pass"
+    completeness_status: str = "Verified"
+    category_breakdown: Dict[str, int] = Field(default_factory=dict)
+    phase_breakdown: Dict[str, int] = Field(default_factory=dict)
+    confidence_note: str = (
+        "Confidence values represent heuristic alignment and structural support indicators, "
+        "not calibrated mathematical probabilities."
+    )
+    ocr_status: str = "not_needed"
+    ocr_pages: List[int] = Field(default_factory=list)
+    notes: List[str] = Field(default_factory=list)
+    extraction_metadata: Optional[Dict[str, Any]] = Field(
+        default=None,
+        description="Deterministic hash, model version, prompt version, and chunk tracking metadata",
+    )
+
+
+class SRSExtractionResult(BaseModel):
+    """Complete multi-stage extraction output including structure tree, quality report, and SRS context."""
+    document_title: str = "Software Requirements Specification"
+    requirements: List[ExtractedRequirement] = Field(default_factory=list)
+    ambiguous_statements: List[AmbiguousStatement] = Field(default_factory=list)
+    validation_summary: ExtractionValidationSummary = Field(default_factory=ExtractionValidationSummary)
+    domain_summary: str = ""
+    glossary: Dict[str, str] = Field(default_factory=dict)
+    surrounding_requirements: List[str] = Field(default_factory=list)
+    document_structure: Optional[Dict[str, Any]] = Field(default=None, description="Hierarchical section structure representation")
+    conventions: Dict[str, str] = Field(default_factory=dict, description="Extracted document conventions e.g. SHALL/SHOULD/MAY")
+    extraction_metadata: Optional[Dict[str, Any]] = Field(
+        default=None,
+        description="Deterministic cache and provenance tracking metadata (document_hash, model, chunk count, etc.)",
+    )
 
 
 class AlignedRequirementPair(BaseModel):

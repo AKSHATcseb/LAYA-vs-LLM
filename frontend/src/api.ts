@@ -1,6 +1,7 @@
 import {
   AnalysisOptions,
   BatchJobStatus,
+  BatchParseResponse,
   BenchmarkInfo,
   EvaluationDashboardData,
   EvolutionResponse,
@@ -118,25 +119,29 @@ export const api = {
   },
 
   // Batch
-  async parseSrsFile(file: File): Promise<{ document_title: string; requirements: Requirement[]; total_count: number }> {
+  async parseSrsFile(file: File, options?: { provider?: string; model?: string }): Promise<BatchParseResponse> {
     const formData = new FormData()
     formData.append('file', file)
+    if (options?.provider) formData.append('provider', options.provider)
+    if (options?.model) formData.append('model', options.model)
     const res = await fetch(`${BASE_URL}/api/batch/parse`, {
       method: 'POST',
       body: formData,
     })
-    return handleResponse<{ document_title: string; requirements: Requirement[]; total_count: number }>(res)
+    return handleResponse<BatchParseResponse>(res)
   },
 
-  async parseRawText(text: string, title?: string): Promise<{ document_title: string; requirements: Requirement[]; total_count: number }> {
+  async parseRawText(text: string, title?: string, options?: { provider?: string; model?: string }): Promise<BatchParseResponse> {
     const formData = new FormData()
     formData.append('text', text)
     if (title) formData.append('title', title)
+    if (options?.provider) formData.append('provider', options.provider)
+    if (options?.model) formData.append('model', options.model)
     const res = await fetch(`${BASE_URL}/api/batch/parse-text`, {
       method: 'POST',
       body: formData,
     })
-    return handleResponse<{ document_title: string; requirements: Requirement[]; total_count: number }>(res)
+    return handleResponse<BatchParseResponse>(res)
   },
 
   async startBatchAnalysis(

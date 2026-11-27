@@ -9,19 +9,31 @@ token overlap heuristics.
 
 from __future__ import annotations
 
+import math
 import logging
 import re
+from collections import Counter
 from pathlib import Path
-from typing import List, Optional, Tuple, Union
+from typing import Dict, List, Optional, Tuple, Union
 
-import numpy as np
-from sklearn.feature_extraction.text import TfidfVectorizer
-from sklearn.metrics.pairwise import cosine_similarity
+try:
+    import numpy as np
+    from sklearn.feature_extraction.text import TfidfVectorizer
+    from sklearn.metrics.pairwise import cosine_similarity
+    _HAS_SKLEARN = True
+except ImportError:
+    np = None  # type: ignore
+    TfidfVectorizer = None  # type: ignore
+    cosine_similarity = None  # type: ignore
+    _HAS_SKLEARN = False
 
+from srs_evolution.document_parser import DocumentParser, detect_heading
+from srs_evolution.extractor import SRSRequirementExtractor
 from srs_evolution.models import (
     AlignedRequirementPair,
     AlignmentType,
     RequirementUnit,
+    SRSExtractionResult,
 )
 
 logger = logging.getLogger(__name__)
@@ -31,198 +43,134 @@ logger = logging.getLogger(__name__)
 # Regular Expressions for Requirement Identification
 # ---------------------------------------------------------------------------
 
-# Common SRS tag patterns: REQ-01, SYS-SAF-REQ1, FR-12, SR-3.2, F29, etc.
+# Common SRS tag patterns: REQ-01, SYS-SAF-REQ1, SYS-ML-REQ1, FR-12, OSR-001, F4.02, T1, etc.
 REQ_TAG_PATTERN = re.compile(
     r"(?:^|[\s\*\-\[\(])"
-    r"((?:REQ|SYS|SAF|SEC|PERF|FUNC|FR|SR|F|BR|CR)[-_]?(?:[A-Z]+[-_])?[0-9]+[a-zA-Z0-9\.]*)"
+    r"("
+    r"(?:REQ|SYS|SAF|SEC|PERF|FUNC|NFR|FR|SR|IR|CR|BR|PR|SQR|EVA|DEM|REC|OSR|UC|TR)"
+    r"(?:[-_][A-Z0-9]+){0,3}[-_]?\d+[a-zA-Z0-9\.]*"
+    r"|"
+    r"[FT]\d+(?:\.\d+)*"
+    r")"
     r"(?:[:\]\)\*\s-]|$)",
-    re.IGNORECASE,
-)
-
-SECTION_HEADING_PATTERN = re.compile(
-    r"^(?:#{1,6}\s+|(?:\d+\.)+\d*\s+|[A-Z][0-9A-Za-z\s]{3,40}:)\s*(.+)$"
-)
-
-NORMATIVE_VERB_PATTERN = re.compile(
-    r"\b(shall|shall not|must|must not|will|should)\b",
     re.IGNORECASE,
 )
 
 
 class SRSParser:
     """
-    Parses natural language SRS documents (PDF, Markdown, or raw text)
-    into structured RequirementUnit objects.
+    Parses SRS documents (PDF, DOCX, Markdown, or raw text) into structured
+    RequirementUnit objects using the unified Two-Pass DocumentParser + SRSRequirementExtractor.
     """
 
-    def __init__(self, doc_prefix: str = "REQ"):
+    def __init__(self, doc_prefix: str = "REQ", llm_client=None):
         self.doc_prefix = doc_prefix
+        self.llm_client = llm_client
+        self.doc_parser = DocumentParser()
+        self.extractor = SRSRequirementExtractor(llm_client=llm_client)
+
+    def match_heading(self, line: str) -> Optional[str]:
+        """Detects whether a line is a structural section heading."""
+        res = detect_heading(line)
+        return res[1] if res else None
+
+    def extract_srs(
+        self,
+        source: Union[str, Path],
+        llm_client=None,
+        temperature: float = 0.0,
+    ) -> SRSExtractionResult:
+        """
+        Runs the full Two-Pass SRS extraction pipeline and returns SRSExtractionResult
+        (including FR/NFR classification, validation summary, ambiguous statements, and SRS context).
+        """
+        extractor = self.extractor if llm_client is None else SRSRequirementExtractor(llm_client=llm_client)
+        is_file_path = isinstance(source, Path) or (
+            isinstance(source, str)
+            and "\n" not in source
+            and source.lower().endswith((".pdf", ".docx", ".md", ".markdown", ".txt"))
+            and Path(source).exists()
+        )
+        if is_file_path:
+            return extractor.extract_from_file(Path(source), temperature=temperature)
+        return extractor.extract_from_text(str(source), temperature=temperature)
 
     def parse_document(
         self,
         source: Union[str, Path],
         version_label: str = "N",
+        llm_client=None,
     ) -> List[RequirementUnit]:
         """
-        Parses a document file or raw text string into a list of RequirementUnits.
+        Parses a document file (.pdf, .docx, .md, .txt) or raw text string into RequirementUnits.
         """
-        if isinstance(source, Path) or (isinstance(source, str) and (source.endswith(".pdf") or source.endswith(".md") or source.endswith(".txt")) and "\n" not in source):
-            text = self._read_file(Path(source))
-        else:
-            text = str(source)
-
-        return self.parse_text(text, version_label=version_label)
+        extraction = self.extract_srs(source, llm_client=llm_client)
+        return self._to_requirement_units(extraction, version_label=version_label)
 
     def _read_file(self, file_path: Path) -> str:
-        """Reads text from PDF, Markdown, or plain text."""
-        ext = file_path.suffix.lower()
-        if ext == ".pdf":
-            try:
-                import fitz
-                doc = fitz.open(file_path)
-                return "\n\n".join(page.get_text() for page in doc)
-            except ImportError:
-                raise ImportError("PyMuPDF (fitz) is required to read PDFs. Install with: pip install pymupdf")
-        elif ext in [".md", ".txt"]:
-            return file_path.read_text(encoding="utf-8", errors="ignore")
-        else:
-            return file_path.read_text(encoding="utf-8", errors="ignore")
+        """Reads normalized text from PDF, DOCX, Markdown, or plain text."""
+        parsed = self.doc_parser.parse_file(file_path)
+        return parsed.combined_normalized_text
 
     def parse_text(
         self,
         text: str,
         version_label: str = "N",
+        llm_client=None,
     ) -> List[RequirementUnit]:
         """
-        Extracts discrete requirement units from raw text.
-        Tracks active section titles and extracts or assigns requirement identifiers.
+        Extracts discrete requirement units from raw text/Markdown using the unified two-pass extractor.
         """
-        lines = text.splitlines()
-        requirements: List[RequirementUnit] = []
-        current_section = "General Requirements"
-        synthetic_counter = 1
+        extractor = self.extractor if llm_client is None else SRSRequirementExtractor(llm_client=llm_client)
+        extraction = extractor.extract_from_text(text)
+        return self._to_requirement_units(extraction, version_label=version_label)
 
-        # Buffer for multi-line requirement accumulation
-        current_block: List[str] = []
-        block_start_line = 0
+    def _to_requirement_units(
+        self,
+        extraction: SRSExtractionResult,
+        version_label: str = "N",
+    ) -> List[RequirementUnit]:
+        units: List[RequirementUnit] = []
+        synthetic_num = 1
+        seen_ids = set()
 
-        for line_idx, raw_line in enumerate(lines, start=1):
-            line = raw_line.strip()
-            if not line:
-                if current_block:
-                    self._process_candidate_block(
-                        "\n".join(current_block),
-                        block_start_line,
-                        current_section,
-                        version_label,
-                        requirements,
-                        synthetic_counter,
-                    )
-                    if len(requirements) >= synthetic_counter:
-                        synthetic_counter = len(requirements) + 1
-                    current_block = []
-                continue
+        for er in extraction.requirements:
+            is_synth = not bool(er.original_id)
+            if er.original_id and er.original_id not in seen_ids:
+                req_id = er.original_id
+            else:
+                req_id = f"{self.doc_prefix}-{version_label}-{synthetic_num:03d}"
+                synthetic_num += 1
+                is_synth = True if not er.original_id else is_synth
 
-            # Check if this line is a section heading
-            heading_match = SECTION_HEADING_PATTERN.match(line)
-            if heading_match and not NORMATIVE_VERB_PATTERN.search(line):
-                if current_block:
-                    self._process_candidate_block(
-                        "\n".join(current_block),
-                        block_start_line,
-                        current_section,
-                        version_label,
-                        requirements,
-                        synthetic_counter,
-                    )
-                    if len(requirements) >= synthetic_counter:
-                        synthetic_counter = len(requirements) + 1
-                    current_block = []
-                current_section = heading_match.group(1).strip("#* ")
-                continue
-
-            if not current_block:
-                block_start_line = line_idx
-            current_block.append(line)
-
-        # Flush final block
-        if current_block:
-            self._process_candidate_block(
-                "\n".join(current_block),
-                block_start_line,
-                current_section,
-                version_label,
-                requirements,
-                synthetic_counter,
+            seen_ids.add(req_id)
+            units.append(
+                RequirementUnit(
+                    req_id=req_id,
+                    text=er.requirement_text,
+                    section=er.source_section,
+                    version=version_label,
+                    line_number=None,
+                    raw_header=er.original_id,
+                    is_synthetic=is_synth,
+                    req_type=er.requirement_type,
+                    sub_type=er.sub_type,
+                    original_id=er.original_id,
+                    source_page=er.source_page,
+                    confidence=er.confidence,
+                    requirement_id=er.requirement_id,
+                )
             )
 
         logger.info(
-            "Parsed %d requirements from Version %s (prefix=%s)",
-            len(requirements),
+            "Parsed %d requirements from Version %s (prefix=%s, FR=%d, NFR=%d)",
+            len(units),
             version_label,
             self.doc_prefix,
+            extraction.validation_summary.total_functional,
+            extraction.validation_summary.total_non_functional,
         )
-        return requirements
-
-    def _process_candidate_block(
-        self,
-        block_text: str,
-        line_num: int,
-        section: str,
-        version_label: str,
-        output_list: List[RequirementUnit],
-        synthetic_index: int,
-    ) -> None:
-        """Tests if a block contains normative requirement statements and extracts them."""
-        # Split into sentences
-        sentences = re.split(r"(?<=[.!?])\s+(?=[A-Z0-9\-\*])", block_text.replace("\n", " "))
-
-        for s in sentences:
-            s_clean = s.strip()
-            if not s_clean:
-                continue
-
-            # Must contain a normative auxiliary verb
-            if NORMATIVE_VERB_PATTERN.search(s_clean):
-                # Filter out boilerplate sentences
-                lower_s = s_clean.lower()
-                if any(boilerplate in lower_s for boilerplate in [
-                    "this standard specifies",
-                    "copyright",
-                    "all rights reserved",
-                    "the following table",
-                ]):
-                    continue
-
-                if len(s_clean) < 25:
-                    continue
-
-                # Search for explicit ID tag in sentence or block
-                tag_match = REQ_TAG_PATTERN.search(s_clean)
-                raw_header = None
-
-                if tag_match:
-                    req_id = tag_match.group(1).upper()
-                    raw_header = tag_match.group(0).strip(" *:-[]()")
-                else:
-                    synthetic_num = len(output_list) + 1
-                    req_id = f"{self.doc_prefix}-{version_label}-{synthetic_num:03d}"
-
-                # Clean leading markdown bullets/bold formatting
-                cleaned_text = re.sub(r"^[\*\-\s]+", "", s_clean)
-                cleaned_text = re.sub(r"\s+", " ", cleaned_text).strip()
-
-                output_list.append(
-                    RequirementUnit(
-                        req_id=req_id,
-                        text=cleaned_text,
-                        section=section,
-                        version=version_label,
-                        line_number=line_num,
-                        raw_header=raw_header,
-                        is_synthetic=(tag_match is None),
-                    )
-                )
+        return units
 
 
 # ---------------------------------------------------------------------------
@@ -303,24 +251,29 @@ class RequirementAligner:
             v2_texts = [r.text for r in unmatched_v2]
 
             try:
-                vectorizer = TfidfVectorizer(ngram_range=(1, 2), stop_words="english")
-                all_texts = v1_texts + v2_texts
-                tfidf_matrix = vectorizer.fit_transform(all_texts)
+                if _HAS_SKLEARN:
+                    vectorizer = TfidfVectorizer(ngram_range=(1, 2), stop_words="english")
+                    all_texts = v1_texts + v2_texts
+                    tfidf_matrix = vectorizer.fit_transform(all_texts)
 
-                v1_matrix = tfidf_matrix[: len(v1_texts)]
-                v2_matrix = tfidf_matrix[len(v1_texts) :]
+                    v1_matrix = tfidf_matrix[: len(v1_texts)]
+                    v2_matrix = tfidf_matrix[len(v1_texts) :]
 
-                sim_matrix = cosine_similarity(v1_matrix, v2_matrix)
+                    sim_matrix = cosine_similarity(v1_matrix, v2_matrix)
+                    scored_pairs = [
+                        (float(sim_matrix[i, j]), i, j)
+                        for i in range(len(v1_texts))
+                        for j in range(len(v2_texts))
+                    ]
+                    scored_pairs.sort(key=lambda x: -x[0])
+                else:
+                    scored_pairs = self._pure_python_tfidf_pairs(v1_texts, v2_texts)
 
                 used_v1_indices = set()
                 used_v2_indices = set()
 
                 # Greedy matching in descending order of similarity
-                flat_indices = np.argsort(-sim_matrix, axis=None)
-                for idx in flat_indices:
-                    i, j = np.unravel_index(idx, sim_matrix.shape)
-                    score = float(sim_matrix[i, j])
-
+                for score, i, j in scored_pairs:
                     if score < self.similarity_threshold:
                         break
 
@@ -392,6 +345,58 @@ class RequirementAligner:
             sum(1 for p in aligned_pairs if p.alignment_type == AlignmentType.ADDED),
         )
         return aligned_pairs
+
+    def _pure_python_tfidf_pairs(
+        self,
+        v1_texts: List[str],
+        v2_texts: List[str],
+    ) -> List[Tuple[float, int, int]]:
+        """Lightweight pure-Python unigram+bigram TF-IDF cosine similarity fallback."""
+        stop_words = {
+            "a", "an", "and", "are", "as", "at", "be", "by", "for", "from",
+            "has", "he", "in", "is", "it", "its", "of", "on", "that", "the",
+            "to", "was", "were", "will", "with",
+        }
+
+        def tokenize(text: str) -> List[str]:
+            tokens = [t for t in re.findall(r"[a-z0-9]+", text.lower()) if len(t) > 1 and t not in stop_words]
+            bigrams = [f"{tokens[k]} {tokens[k + 1]}" for k in range(len(tokens) - 1)]
+            return tokens + bigrams
+
+        docs_tokens = [tokenize(t) for t in (v1_texts + v2_texts)]
+        n_docs = len(docs_tokens)
+        df: Counter = Counter()
+        for toks in docs_tokens:
+            df.update(set(toks))
+
+        idf: Dict[str, float] = {
+            term: math.log((1.0 + n_docs) / (1.0 + freq)) + 1.0
+            for term, freq in df.items()
+        }
+
+        def vectorize(toks: List[str]) -> Dict[str, float]:
+            tf = Counter(toks)
+            vec = {term: count * idf.get(term, 1.0) for term, count in tf.items()}
+            norm = math.sqrt(sum(w * w for w in vec.values()))
+            if norm > 0:
+                vec = {term: w / norm for term, w in vec.items()}
+            return vec
+
+        v1_vecs = [vectorize(toks) for toks in docs_tokens[: len(v1_texts)]]
+        v2_vecs = [vectorize(toks) for toks in docs_tokens[len(v1_texts) :]]
+
+        scored_pairs: List[Tuple[float, int, int]] = []
+        for i, vec1 in enumerate(v1_vecs):
+            for j, vec2 in enumerate(v2_vecs):
+                if not vec1 or not vec2:
+                    score = 0.0
+                else:
+                    small, large = (vec2, vec1) if len(vec1) > len(vec2) else (vec1, vec2)
+                    score = sum(w * large[t] for t, w in small.items() if t in large)
+                scored_pairs.append((score, i, j))
+
+        scored_pairs.sort(key=lambda x: -x[0])
+        return scored_pairs
 
     def _normalize_id(self, req_id: Optional[str]) -> str:
         """Normalizes ID by stripping trailing version indicators and whitespace."""

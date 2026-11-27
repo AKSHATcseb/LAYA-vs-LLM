@@ -85,19 +85,23 @@ saved_results: Dict[str, PipelineExecutionResult] = {}
 batch_jobs: Dict[str, Dict[str, Any]] = {}
 
 
-def get_llm_client(provider: Optional[str] = None, model: Optional[str] = None) -> BaseLLMClient:
-    """Instantiates the appropriate LLM client."""
+def get_llm_client(
+    provider: Optional[str] = None,
+    model: Optional[str] = None,
+    seed: Optional[int] = 42,
+) -> BaseLLMClient:
+    """Instantiates the appropriate LLM client with pinned seed for reproducibility."""
     p = (provider or settings.provider).lower()
     m = model or settings.model
 
     if p == "mock":
         return MockLLMClient()
     elif p == "openai":
-        return OpenAILLMClient(model_name=m)
+        return OpenAILLMClient(model_name=m, seed=seed)
     elif p == "gemini":
-        return GeminiLLMClient(model_name=m)
+        return GeminiLLMClient(model_name=m, seed=seed)
     elif p == "langchain":
-        return LangChainLLMClient(model_name=m)
+        return LangChainLLMClient(model_name=m, seed=seed)
     else:
         return MockLLMClient()
 

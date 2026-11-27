@@ -46,7 +46,11 @@ from srs_evolution import (
 )
 
 console = Console()
-SRS_BASE_DIR = Path("srs doc versions")
+SRS_BASE_DIR = (
+    Path(__file__).resolve().parent / "srs doc versions"
+    if (Path(__file__).resolve().parent / "srs doc versions").is_dir()
+    else Path("srs doc versions")
+)
 
 
 def clean_preview(text: Optional[str], max_len: int = 35) -> str:

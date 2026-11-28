@@ -302,3 +302,141 @@ def test_evaluation_metrics_endpoint():
     if res.json() is not None:
         data = res.json()
         assert "metrics" in data
+
+
+def test_remote_laya_backend_via_env(monkeypatch):
+    import json
+    from unittest.mock import MagicMock, patch
+
+    monkeypatch.setenv("LAYA_BASE_URL", "https://laya-mock.example.com")
+    monkeypatch.setenv("LAYA_API_KEY", "test-laya-token")
+
+    fake_resp = MagicMock()
+    fake_resp.read.return_value = json.dumps({
+        "answers": {"decision": {"noul": 0.87}},
+        "usage": {"truncated": False},
+    }).encode("utf-8")
+    fake_resp.__enter__.return_value = fake_resp
+
+    with patch("urllib.request.urlopen", return_value=fake_resp) as mock_urlopen:
+        settings_res = client.get("/api/settings")
+        assert settings_res.status_code == 200
+        assert settings_res.json()["laya_available"] is True
+
+        analyze_res = client.post(
+            "/api/analyze",
+            json={
+                "requirement": {
+                    "req_id": "REQ-LAYA-REMOTE-01",
+                    "text": "The system shall quickly alert the user.",
+                    "req_type": "Functional",
+                },
+                "options": {
+                    "provider": "mock",
+                    "judge": "laya",
+                    "laya_threshold": 0.25,
+                },
+            },
+        )
+        assert analyze_res.status_code == 200
+        data = analyze_res.json()
+        assert data["status"] == "completed"
+        assert "LAYA" in data["layer2_result"]["reasoning_summary"]
+        assert mock_urlopen.called
+        sent_req = mock_urlopen.call_args[0][0]
+        assert sent_req.full_url == "https://laya-mock.example.com/v1/systemone"
+        assert sent_req.get_header("Authorization") == "Bearer test-laya-token"
+        assert sent_req.get_header("User-agent") == "SQAM-Quality-Lab/1.0"
+
+
+def test_remote_laya_health_test_ssrf_and_retry(monkeypatch):
+    import io
+    import json
+    import urllib.error
+    from unittest.mock import MagicMock, patch
+
+    monkeypatch.delenv("LAYA_BASE_URL", raising=False)
+    monkeypatch.delenv("LAYA_API_URL", raising=False)
+
+    # 1) SSRF guard rejects private / metadata IPs and non-HTTPS remote URLs
+    for bad_url in [
+        "http://169.254.169.254/latest/meta-data",
+        "https://10.0.0.5:7860",
+        "http://remote-laya.example.com",
+    ]:
+        bad_res = client.post("/api/settings/laya/test", json={"laya_base_url": bad_url})
+        assert bad_res.status_code == 400
+
+    # 2) Valid HTTPS remote endpoint health check succeeds
+    health_resp = MagicMock()
+    health_resp.status = 200
+    health_resp.read.return_value = json.dumps({
+        "status": "ok",
+        "loaded": ["english"],
+        "device": "cpu",
+    }).encode("utf-8")
+    health_resp.__enter__.return_value = health_resp
+
+    with patch("urllib.request.urlopen", return_value=health_resp) as mock_health:
+        test_res = client.post(
+            "/api/settings/laya/test",
+            json={
+                "laya_base_url": "https://user-laya.hf.space",
+                "laya_api_key": "secret-space-key",
+            },
+        )
+        assert test_res.status_code == 200
+        body = test_res.json()
+        assert body["ok"] is True
+        assert body["mode"] == "remote_custom"
+        assert body["loaded"] == ["english"]
+        assert body["url_masked"] == "https://user-laya.hf.space"
+        sent_health_req = mock_health.call_args[0][0]
+        assert sent_health_req.full_url == "https://user-laya.hf.space/health"
+
+    # 3) Per-request override works on /api/analyze and retries transient 503 warm-up
+    err_503 = urllib.error.HTTPError(
+        url="https://user-laya.hf.space/v1/systemone",
+        code=503,
+        msg="Service Unavailable",
+        hdrs=None,  # type: ignore
+        fp=io.BytesIO(b"loading model"),
+    )
+    ok_resp = MagicMock()
+    ok_resp.read.return_value = json.dumps({
+        "answers": {"decision": {"noul": 0.91}},
+        "usage": {"truncated": False},
+    }).encode("utf-8")
+    ok_resp.__enter__.return_value = ok_resp
+
+    calls = {"count": 0}
+
+    def fake_urlopen(*_args, **_kwargs):
+        calls["count"] += 1
+        if calls["count"] == 1:
+            raise err_503
+        return ok_resp
+
+    with patch("time.sleep", return_value=None):
+        with patch("urllib.request.urlopen", side_effect=fake_urlopen):
+            res = client.post(
+                "/api/analyze",
+                json={
+                    "requirement": {
+                        "req_id": "REQ-LAYA-CUSTOM-01",
+                        "text": "The system shall quickly respond to commands.",
+                        "req_type": "Functional",
+                    },
+                    "options": {
+                        "provider": "mock",
+                        "judge": "laya",
+                        "laya_threshold": 0.25,
+                        "laya_base_url": "https://user-laya.hf.space",
+                        "laya_api_key": "secret-space-key",
+                    },
+                },
+            )
+            assert res.status_code == 200
+            data = res.json()
+            assert data["status"] == "completed"
+            assert "LAYA" in data["layer2_result"]["reasoning_summary"]

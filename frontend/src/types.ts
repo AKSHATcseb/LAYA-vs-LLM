@@ -215,6 +215,8 @@ export interface AnalysisOptions {
   temperature?: number
   judge?: 'llm' | 'laya'
   laya_threshold?: number
+  laya_base_url?: string
+  laya_api_key?: string
   auto_accept_validated?: boolean
 }
 
@@ -244,6 +246,17 @@ export interface ProviderStatus {
   description: string
 }
 
+export interface LayaHealthResult {
+  ok: boolean
+  mode: 'remote_env' | 'remote_custom' | 'local' | 'unavailable' | string
+  url_masked?: string | null
+  status_code?: number | null
+  loaded: string[]
+  device?: string | null
+  latency_ms?: number | null
+  message: string
+}
+
 export interface SettingsState {
   provider: string
   model: string
@@ -251,6 +264,10 @@ export interface SettingsState {
   judge: string
   laya_threshold: number
   laya_available: boolean
+  laya_mode?: 'remote_env' | 'remote_custom' | 'local' | 'unavailable' | string
+  laya_url_masked?: string | null
+  laya_base_url?: string
+  laya_api_key?: string
   providers: ProviderStatus[]
 }
 
@@ -348,4 +365,81 @@ export interface EvaluationDashboardData {
     notes: string
     is_intent_preserved: boolean
   }>
+}
+
+export type RequirementAnalysisStatus =
+  | 'queued'
+  | 'running'
+  | 'completed'
+  | 'failed'
+  | 'rate_limited'
+  | 'skipped'
+
+export type DocumentHumanStatus =
+  | 'pending_review'
+  | 'accepted'
+  | 'rejected'
+  | 'modified'
+
+export interface DocumentRequirement {
+  id: string
+  document_id: string
+  sequence_order: number
+  req_id: string
+  text: string
+  requirement_type: 'functional' | 'non_functional' | 'unknown' | string
+  section?: string | null
+  page?: number | null
+  analysis_status: RequirementAnalysisStatus
+  layer1_output?: Layer1Output | null
+  layer2_output?: Layer2Output | null
+  layer3_output?: Layer3Output | null
+  layer4_output?: Layer4Output | null
+  execution_result?: PipelineExecutionResult | null
+  overall_score?: number | null
+  recommendation?: 'ACCEPT' | 'ACCEPT_WITH_REVISION' | 'FLAG_FOR_REVIEW' | 'REJECT' | string | null
+  human_status: DocumentHumanStatus
+  human_decision?: (HumanDecision & { author?: string }) | null
+  final_text: string
+  error_message?: string | null
+  attempt_count: number
+  locked_at?: string | null
+  created_at?: string | null
+  updated_at?: string | null
+}
+
+export interface SRSDocument {
+  id: string
+  title: string
+  source_filename: string
+  content_hash: string
+  srs_context?: SRSContext | Record<string, unknown> | null
+  settings_snapshot?: Record<string, unknown> | null
+  total_requirements: number
+  analyzed_count: number
+  accepted_count: number
+  rejected_count: number
+  flagged_count: number
+  created_at?: string | null
+  updated_at?: string | null
+  requirements?: DocumentRequirement[]
+  reopened?: boolean
+}
+
+export type DocumentAnalyzeResponse = DocumentRequirement & {
+  cached?: boolean
+  document?: SRSDocument | null
+}
+
+export type DocumentDecisionResponse = DocumentRequirement & {
+  document?: SRSDocument | null
+}
+
+export interface DBHealthInfo {
+  status: string
+  connected: boolean
+  dialect: string
+  url?: string
+  pool?: string
+  error?: string | null
 }

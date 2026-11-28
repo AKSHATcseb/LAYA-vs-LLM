@@ -3,30 +3,49 @@ import {
   BatchJobStatus,
   BatchParseResponse,
   BenchmarkInfo,
+  DBHealthInfo,
+  DocumentAnalyzeResponse,
+  DocumentDecisionResponse,
+  DocumentRequirement,
   EvaluationDashboardData,
   EvolutionResponse,
   HumanDecisionStatus,
+  LayaHealthResult,
   PipelineExecutionResult,
   ProjectInfo,
   Requirement,
   SettingsState,
   SRSContext,
+  SRSDocument,
 } from './types'
 
 const BASE_URL = '' // Proxy forwards /api to backend
 
+export class ApiError extends Error {
+  status: number
+  data?: any
+
+  constructor(message: string, status: number, data?: any) {
+    super(message)
+    this.name = 'ApiError'
+    this.status = status
+    this.data = data
+  }
+}
+
 async function handleResponse<T>(res: Response): Promise<T> {
   if (!res.ok) {
     let errMsg = `Request failed with status ${res.status}`
+    let errData: any = undefined
     try {
-      const errData = await res.json()
+      errData = await res.json()
       if (errData && errData.detail) {
         errMsg = typeof errData.detail === 'string' ? errData.detail : JSON.stringify(errData.detail)
       }
     } catch {
       // Use fallback status text
     }
-    throw new Error(errMsg)
+    throw new ApiError(errMsg, res.status, errData)
   }
   return res.json() as Promise<T>
 }
@@ -237,6 +256,23 @@ export const api = {
     return handleResponse<SettingsState>(res)
   },
 
+  async getLayaHealth(): Promise<LayaHealthResult> {
+    const res = await fetch(`${BASE_URL}/api/settings/laya/health`)
+    return handleResponse<LayaHealthResult>(res)
+  },
+
+  async testLayaConnection(baseUrl?: string, apiKey?: string): Promise<LayaHealthResult> {
+    const res = await fetch(`${BASE_URL}/api/settings/laya/test`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        laya_base_url: baseUrl || undefined,
+        laya_api_key: apiKey || undefined,
+      }),
+    })
+    return handleResponse<LayaHealthResult>(res)
+  },
+
   // Export
   async exportJson(results?: PipelineExecutionResult[]): Promise<void> {
     const res = await fetch(`${BASE_URL}/api/export/json`, {
@@ -291,6 +327,195 @@ export const api = {
     a.href = url
     const safeTitle = (documentTitle || 'Updated_SRS').replace(/[^a-zA-Z0-9_\-\.]/g, '_')
     a.download = `${safeTitle}_Updated_SRS.pdf`
+    a.click()
+    window.URL.revokeObjectURL(url)
+  },
+
+  // -------------------------------------------------------------------------
+  // Persistent SRS Document Workspaces & Per-Requirement Execution
+  // -------------------------------------------------------------------------
+
+  async getDbHealth(): Promise<DBHealthInfo> {
+    const res = await fetch(`${BASE_URL}/api/health/db`)
+    return handleResponse<DBHealthInfo>(res)
+  },
+
+  async createDocumentFromFile(
+    file: File,
+    options?: { title?: string; provider?: string; model?: string; reopenExisting?: boolean }
+  ): Promise<SRSDocument> {
+    const formData = new FormData()
+    formData.append('file', file)
+    if (options?.title) formData.append('title', options.title)
+    if (options?.provider) formData.append('provider', options.provider)
+    if (options?.model) formData.append('model', options.model)
+    if (options?.reopenExisting !== undefined) {
+      formData.append('reopen_existing', String(options.reopenExisting))
+    }
+    const res = await fetch(`${BASE_URL}/api/documents`, {
+      method: 'POST',
+      body: formData,
+    })
+    return handleResponse<SRSDocument>(res)
+  },
+
+  async createDocumentFromText(
+    text: string,
+    options?: { title?: string; provider?: string; model?: string; reopenExisting?: boolean }
+  ): Promise<SRSDocument> {
+    const formData = new FormData()
+    formData.append('text', text)
+    if (options?.title) formData.append('title', options.title)
+    if (options?.provider) formData.append('provider', options.provider)
+    if (options?.model) formData.append('model', options.model)
+    if (options?.reopenExisting !== undefined) {
+      formData.append('reopen_existing', String(options.reopenExisting))
+    }
+    const res = await fetch(`${BASE_URL}/api/documents`, {
+      method: 'POST',
+      body: formData,
+    })
+    return handleResponse<SRSDocument>(res)
+  },
+
+  async createDocumentFromRequirements(payload: {
+    title: string
+    source_filename?: string
+    requirements: Array<{
+      req_id?: string
+      text: string
+      requirement_type?: string
+      req_type?: string
+      section?: string | null
+      page?: number | null
+      source_page?: number | null
+    }>
+    srs_context?: SRSContext | Record<string, unknown> | null
+    settings_snapshot?: Record<string, unknown>
+    reopen_existing?: boolean
+  }): Promise<SRSDocument> {
+    const res = await fetch(`${BASE_URL}/api/documents`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    })
+    return handleResponse<SRSDocument>(res)
+  },
+
+  async listDocuments(limit = 50): Promise<{ documents: SRSDocument[]; count: number }> {
+    const res = await fetch(`${BASE_URL}/api/documents?limit=${limit}`)
+    return handleResponse<{ documents: SRSDocument[]; count: number }>(res)
+  },
+
+  async getDocument(docId: string): Promise<SRSDocument> {
+    const res = await fetch(`${BASE_URL}/api/documents/${encodeURIComponent(docId)}`)
+    return handleResponse<SRSDocument>(res)
+  },
+
+  async deleteDocument(docId: string): Promise<{ deleted: boolean; document_id: string }> {
+    const res = await fetch(`${BASE_URL}/api/documents/${encodeURIComponent(docId)}`, {
+      method: 'DELETE',
+    })
+    return handleResponse<{ deleted: boolean; document_id: string }>(res)
+  },
+
+  async analyzeDocumentRequirement(
+    docId: string,
+    rid: string,
+    payload?: { force?: boolean; options?: AnalysisOptions }
+  ): Promise<DocumentAnalyzeResponse> {
+    const res = await fetch(
+      `${BASE_URL}/api/documents/${encodeURIComponent(docId)}/requirements/${encodeURIComponent(rid)}/analyze`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload || {}),
+      }
+    )
+    return handleResponse<DocumentAnalyzeResponse>(res)
+  },
+
+  async submitDocumentDecision(
+    docId: string,
+    rid: string,
+    payload: {
+      status: string
+      modified_text?: string
+      comments?: string
+      author?: string
+    }
+  ): Promise<DocumentDecisionResponse> {
+    const res = await fetch(
+      `${BASE_URL}/api/documents/${encodeURIComponent(docId)}/requirements/${encodeURIComponent(rid)}/decision`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      }
+    )
+    return handleResponse<DocumentDecisionResponse>(res)
+  },
+
+  async submitDocumentBulkDecision(
+    docId: string,
+    payload: {
+      requirement_ids?: string[]
+      status: string
+      comments?: string
+      author?: string
+    }
+  ): Promise<{
+    updated_count: number
+    requirements: DocumentRequirement[]
+    document: SRSDocument | null
+  }> {
+    const res = await fetch(
+      `${BASE_URL}/api/documents/${encodeURIComponent(docId)}/requirements/bulk-decision`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      }
+    )
+    return handleResponse<{
+      updated_count: number
+      requirements: DocumentRequirement[]
+      document: SRSDocument | null
+    }>(res)
+  },
+
+  async resetDocumentRequirement(
+    docId: string,
+    rid: string,
+    clearAnalysis = false
+  ): Promise<DocumentDecisionResponse> {
+    const res = await fetch(
+      `${BASE_URL}/api/documents/${encodeURIComponent(docId)}/requirements/${encodeURIComponent(rid)}/reset`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ clear_analysis: clearAnalysis }),
+      }
+    )
+    return handleResponse<DocumentDecisionResponse>(res)
+  },
+
+  async exportDocument(
+    docId: string,
+    format: 'json' | 'csv' | 'pdf',
+    filter: 'all' | 'accepted_only' | 'completed_only' | 'reviewed_only' = 'all',
+    documentTitle?: string
+  ): Promise<void> {
+    const res = await fetch(
+      `${BASE_URL}/api/documents/${encodeURIComponent(docId)}/export?format=${format}&filter=${filter}`
+    )
+    if (!res.ok) throw new Error(`Failed to export ${format.toUpperCase()}`)
+    const blob = await res.blob()
+    const url = window.URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    const safeTitle = (documentTitle || 'sqam_document').replace(/[^a-zA-Z0-9_\-\.]/g, '_')
+    a.download = format === 'pdf' ? `${safeTitle}_${filter}_SRS.pdf` : `${safeTitle}_${filter}.${format}`
     a.click()
     window.URL.revokeObjectURL(url)
   },

@@ -117,7 +117,8 @@ export const AnalyseScreen: React.FC<AnalyseScreenProps> = ({ settings }) => {
   const [showDeepDive, setShowDeepDive] = useState(false)
   const [deepDiveTab, setDeepDiveTab] = useState<'llm' | 'laya'>('llm')
 
-  const layaSupported = settings?.laya_available ?? true
+  const layaSupported = settings?.laya_available ?? false
+  const effectiveComparisonMode = !layaSupported && comparisonMode === 'laya' ? 'llm' : comparisonMode
 
   const applyTemplate = (t: SampleTemplate) => {
     setReqId(t.req_id)
@@ -171,7 +172,7 @@ export const AnalyseScreen: React.FC<AnalyseScreenProps> = ({ settings }) => {
     }
 
     try {
-      if (comparisonMode === 'compare') {
+      if (effectiveComparisonMode === 'compare') {
         const llmPromise = api.analyzeRequirement(requirement, srsContext, {
           provider: settings?.provider || 'mock',
           model: settings?.model,
@@ -187,6 +188,8 @@ export const AnalyseScreen: React.FC<AnalyseScreenProps> = ({ settings }) => {
             temperature: settings?.temperature ?? 0.0,
             judge: 'laya',
             laya_threshold: layaThreshold,
+            laya_base_url: settings?.laya_base_url || undefined,
+            laya_api_key: settings?.laya_api_key || undefined,
           })
         } else {
           layaPromise = llmPromise
@@ -201,8 +204,10 @@ export const AnalyseScreen: React.FC<AnalyseScreenProps> = ({ settings }) => {
           provider: settings?.provider || 'mock',
           model: settings?.model,
           temperature: settings?.temperature ?? 0.0,
-          judge: comparisonMode,
+          judge: effectiveComparisonMode,
           laya_threshold: layaThreshold,
+          laya_base_url: settings?.laya_base_url || undefined,
+          laya_api_key: settings?.laya_api_key || undefined,
         })
         setSingleResult(res)
         setLlmResult(null)
@@ -347,14 +352,29 @@ export const AnalyseScreen: React.FC<AnalyseScreenProps> = ({ settings }) => {
               </button>
               <button
                 type="button"
-                onClick={() => setComparisonMode('laya')}
-                className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all ${
-                  comparisonMode === 'laya'
+                disabled={!layaSupported}
+                onClick={() => {
+                  if (layaSupported) setComparisonMode('laya')
+                }}
+                title={
+                  layaSupported
+                    ? 'Run Hybrid LAYA verification'
+                    : 'LAYA requires local PyTorch weights or LAYA_BASE_URL configured on the server'
+                }
+                className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all flex items-center gap-1.5 ${
+                  !layaSupported
+                    ? 'text-slate-400 dark:text-slate-600 cursor-not-allowed opacity-60'
+                    : effectiveComparisonMode === 'laya'
                     ? 'bg-white dark:bg-slate-700 text-teal-700 dark:text-teal-300 shadow-sm'
                     : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
                 }`}
               >
-                Hybrid LAYA
+                <span>Hybrid LAYA</span>
+                {!layaSupported && (
+                  <span className="text-[10px] px-1.5 py-0.2 rounded bg-slate-200/80 dark:bg-slate-800 text-slate-500">
+                    No Server
+                  </span>
+                )}
               </button>
             </div>
           </div>

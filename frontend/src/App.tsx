@@ -35,7 +35,29 @@ export function App() {
     const checkBackend = async () => {
       try {
         const s = await api.getSettings()
-        setSettings(s)
+        try {
+          const savedRaw = localStorage.getItem('sqam_user_settings')
+          if (savedRaw) {
+            const saved = JSON.parse(savedRaw)
+            const customLayaUrl = typeof saved.laya_base_url === 'string' ? saved.laya_base_url.trim() : ''
+            setSettings({
+              ...s,
+              provider: saved.provider ?? s.provider,
+              model: saved.model ?? s.model,
+              temperature: saved.temperature ?? s.temperature,
+              judge: saved.judge ?? s.judge,
+              laya_threshold: saved.laya_threshold ?? s.laya_threshold,
+              laya_base_url: customLayaUrl || undefined,
+              laya_api_key: typeof saved.laya_api_key === 'string' ? saved.laya_api_key : undefined,
+              laya_available: s.laya_available || Boolean(customLayaUrl),
+              laya_mode: s.laya_available ? s.laya_mode : customLayaUrl ? 'remote_custom' : s.laya_mode,
+            })
+          } else {
+            setSettings(s)
+          }
+        } catch {
+          setSettings(s)
+        }
         setBackendOnline(true)
       } catch {
         setBackendOnline(false)

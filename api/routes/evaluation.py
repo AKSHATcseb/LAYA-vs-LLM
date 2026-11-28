@@ -151,6 +151,8 @@ def run_evaluation(payload: RunEvaluationRequest):
             model=model,
             judge=judge,
             laya_threshold=threshold,
+            laya_base_url=opts.laya_base_url,
+            laya_api_key=opts.laya_api_key,
         )
 
         evaluator = SRSEvaluator(pipeline=pipeline)

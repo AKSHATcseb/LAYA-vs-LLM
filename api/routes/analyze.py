@@ -32,6 +32,8 @@ class AnalysisOptions(BaseModel):
     temperature: Optional[float] = None
     judge: Optional[str] = None  # "llm" or "laya"
     laya_threshold: Optional[float] = None
+    laya_base_url: Optional[str] = None
+    laya_api_key: Optional[str] = None
     auto_accept_validated: bool = False
 
 
@@ -85,6 +87,8 @@ def analyze_single_requirement(payload: AnalyzeRequest):
             model=model,
             judge=judge,
             laya_threshold=laya_threshold,
+            laya_base_url=opts.laya_base_url,
+            laya_api_key=opts.laya_api_key,
         )
         result = pipeline.analyze_requirement(
             requirement=req,

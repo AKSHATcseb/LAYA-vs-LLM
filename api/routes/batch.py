@@ -180,6 +180,8 @@ def run_batch_job_sync(
             model=model,
             judge=judge,
             laya_threshold=laya_threshold,
+            laya_base_url=options.laya_base_url,
+            laya_api_key=options.laya_api_key,
         )
 
         for idx, req in enumerate(requirements):

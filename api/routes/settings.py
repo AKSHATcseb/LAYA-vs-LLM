@@ -1,20 +1,26 @@
 """
 api.routes.settings
 ~~~~~~~~~~~~~~~~~~~
-Endpoints for application configuration, active provider selection, and provider key presence verification.
+Endpoints for application configuration, active provider selection, provider key presence
+verification, and remote/local LAYA verifier health diagnostics.
 Never exposes sensitive API keys or credentials.
 """
 
 from __future__ import annotations
 
 import os
-from typing import Dict, List, Optional
-from fastapi import APIRouter
-from pydantic import BaseModel, Field
+from typing import Any, Dict, List, Optional
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel
 
 from api.services.pipeline_service import (
-    LAYA_AVAILABLE,
+    get_laya_mode,
+    get_remote_laya_url,
+    is_laya_available,
+    mask_url_host,
     settings,
+    test_laya_connection,
+    validate_remote_laya_url,
 )
 
 router = APIRouter(prefix="/api/settings", tags=["Settings"])
@@ -35,6 +41,8 @@ class SettingsState(BaseModel):
     judge: str
     laya_threshold: float
     laya_available: bool
+    laya_mode: str = "unavailable"
+    laya_url_masked: Optional[str] = None
     providers: List[ProviderStatus]
 
 
@@ -44,6 +52,14 @@ class UpdateSettingsRequest(BaseModel):
     temperature: Optional[float] = None
     judge: Optional[str] = None
     laya_threshold: Optional[float] = None
+    laya_base_url: Optional[str] = None
+    laya_api_key: Optional[str] = None
+
+
+class TestLayaRequest(BaseModel):
+    laya_base_url: Optional[str] = None
+    laya_api_key: Optional[str] = None
+    model: Optional[str] = None
 
 
 @router.get("", response_model=SettingsState)
@@ -86,13 +102,21 @@ def get_settings():
         ),
     ]
 
+    laya_url = ""
+    try:
+        laya_url = get_remote_laya_url()
+    except Exception:
+        laya_url = ""
+
     return SettingsState(
         provider=settings.provider,
         model=settings.model,
         temperature=settings.temperature,
         judge=settings.judge,
         laya_threshold=settings.laya_threshold,
-        laya_available=LAYA_AVAILABLE,
+        laya_available=is_laya_available(),
+        laya_mode=get_laya_mode(),
+        laya_url_masked=mask_url_host(laya_url) if laya_url else None,
         providers=providers,
     )
 
@@ -112,5 +136,43 @@ def update_settings(payload: UpdateSettingsRequest):
         settings.judge = payload.judge.lower()
     if payload.laya_threshold is not None:
         settings.laya_threshold = max(0.0, min(1.0, payload.laya_threshold))
+    if payload.laya_base_url is not None:
+        cleaned_url = payload.laya_base_url.strip()
+        if cleaned_url == "":
+            settings.laya_base_url = None
+        else:
+            try:
+                settings.laya_base_url = validate_remote_laya_url(cleaned_url)
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc))
+    if payload.laya_api_key is not None:
+        cleaned_key = payload.laya_api_key.strip()
+        settings.laya_api_key = cleaned_key or None
 
     return get_settings()
+
+
+@router.get("/laya/health")
+def get_laya_health() -> Dict[str, Any]:
+    """Probes live health of the currently configured LAYA backend (env, custom, or local)."""
+    return test_laya_connection()
+
+
+@router.post("/laya/test")
+def test_remote_laya(payload: Optional[TestLayaRequest] = None) -> Dict[str, Any]:
+    """
+    Tests connectivity to a remote laya-serve server (or configured backend).
+    Validates supplied URLs against SSRF before probing /health.
+    """
+    req = payload or TestLayaRequest()
+    if req.laya_base_url and req.laya_base_url.strip():
+        try:
+            validate_remote_laya_url(req.laya_base_url)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+
+    return test_laya_connection(
+        base_url=req.laya_base_url,
+        api_key=req.laya_api_key,
+        model=req.model,
+    )

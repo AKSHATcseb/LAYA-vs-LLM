@@ -7,6 +7,7 @@ Bridge service connecting FastAPI endpoints to sqam_analyzer and srs_evolution p
 from __future__ import annotations
 
 import csv
+import importlib.util
 import io
 import os
 import sys
@@ -44,25 +45,235 @@ from sqam_analyzer.layers import Layer5HumanDecisionManager
 
 # LAYA backend imports with graceful fallback
 try:
-    from sqam_analyzer.decision_backend import LayaBackend
+    from sqam_analyzer.decision_backend import LayaBackend, RemoteLayaBackend
     from sqam_analyzer.laya_pipeline import build_laya_pipeline
-    LAYA_AVAILABLE = True
+    _LAYA_IMPORTS_OK = True
 except Exception:
     LayaBackend = None  # type: ignore
+    RemoteLayaBackend = None  # type: ignore
     build_laya_pipeline = None  # type: ignore
-    LAYA_AVAILABLE = False
+    _LAYA_IMPORTS_OK = False
+
+
+def validate_remote_laya_url(raw_url: str, allow_http_local: Optional[bool] = None) -> str:
+    """
+    Validate a client-supplied remote LAYA URL against SSRF risks.
+    - Requires https:// (or http://localhost / 127.0.0.1 only when not running on Vercel).
+    - Rejects private, loopback, link-local (metadata 169.254.x.x), reserved, and multicast IPs.
+    """
+    import ipaddress
+    import socket
+    from urllib.parse import urlparse
+
+    cleaned = (raw_url or "").strip().rstrip("/")
+    if not cleaned:
+        raise ValueError("Remote LAYA URL cannot be empty.")
+
+    parsed = urlparse(cleaned)
+    scheme = (parsed.scheme or "").lower()
+    host = (parsed.hostname or "").strip().lower()
+    if not host:
+        raise ValueError("Remote LAYA URL must include a valid hostname.")
+
+    is_vercel = bool(os.getenv("VERCEL"))
+    allow_local = (not is_vercel) if allow_http_local is None else allow_http_local
+    is_local_host = host in ("localhost", "127.0.0.1", "::1")
+
+    if scheme == "http":
+        if not (allow_local and is_local_host):
+            raise ValueError(
+                "Remote LAYA URL must use https:// (http:// is only permitted for local development)."
+            )
+    elif scheme != "https":
+        raise ValueError("Remote LAYA URL must start with https://.")
+
+    if not is_local_host:
+        try:
+            ip_obj = ipaddress.ip_address(host)
+            if (
+                ip_obj.is_private
+                or ip_obj.is_loopback
+                or ip_obj.is_link_local
+                or ip_obj.is_multicast
+                or ip_obj.is_reserved
+                or ip_obj.is_unspecified
+            ):
+                raise ValueError("Remote LAYA URL cannot target private or internal IP addresses.")
+        except ValueError as exc:
+            if "cannot target" in str(exc):
+                raise
+            try:
+                infos = socket.getaddrinfo(host, parsed.port or 443, type=socket.SOCK_STREAM)
+                for info in infos:
+                    ip_obj = ipaddress.ip_address(info[4][0])
+                    if (
+                        ip_obj.is_private
+                        or ip_obj.is_loopback
+                        or ip_obj.is_link_local
+                        or ip_obj.is_multicast
+                        or ip_obj.is_reserved
+                        or ip_obj.is_unspecified
+                    ):
+                        raise ValueError("Remote LAYA URL resolves to a blocked private/internal IP address.")
+            except socket.gaierror:
+                pass
+
+    return cleaned
+
+
+def mask_url_host(url: str) -> str:
+    """Return scheme://host[:port] without path, query, or embedded credentials."""
+    from urllib.parse import urlparse
+
+    if not url:
+        return ""
+    parsed = urlparse(url)
+    if not parsed.scheme or not parsed.hostname:
+        return ""
+    port = f":{parsed.port}" if parsed.port else ""
+    return f"{parsed.scheme}://{parsed.hostname}{port}"
+
+
+def get_remote_laya_url(override_url: Optional[str] = None) -> str:
+    if override_url and override_url.strip():
+        return validate_remote_laya_url(override_url)
+    env_url = (os.getenv("LAYA_BASE_URL") or os.getenv("LAYA_API_URL") or "").strip().rstrip("/")
+    if env_url:
+        return env_url
+    in_mem = getattr(globals().get("settings"), "laya_base_url", None)
+    if in_mem and str(in_mem).strip():
+        return validate_remote_laya_url(str(in_mem))
+    return ""
+
+
+def is_laya_local_installed() -> bool:
+    return importlib.util.find_spec("laya") is not None
+
+
+def get_laya_mode(override_url: Optional[str] = None) -> str:
+    if override_url and override_url.strip():
+        return "remote_custom"
+    if (os.getenv("LAYA_BASE_URL") or os.getenv("LAYA_API_URL") or "").strip():
+        return "remote_env"
+    if getattr(globals().get("settings"), "laya_base_url", None):
+        return "remote_custom"
+    if is_laya_local_installed():
+        return "local"
+    return "unavailable"
+
+
+def is_laya_available(override_url: Optional[str] = None) -> bool:
+    if not _LAYA_IMPORTS_OK:
+        return False
+    if override_url and override_url.strip():
+        try:
+            validate_remote_laya_url(override_url)
+            return RemoteLayaBackend is not None
+        except ValueError:
+            return False
+    env_or_mem = (
+        (os.getenv("LAYA_BASE_URL") or os.getenv("LAYA_API_URL") or "").strip()
+        or str(getattr(globals().get("settings"), "laya_base_url", "") or "").strip()
+    )
+    return bool(env_or_mem) or is_laya_local_installed()
+
 
 _laya_backend_singleton: Optional[Any] = None
+_laya_backend_key: Optional[str] = None
 
 
-def get_laya_backend() -> Any:
-    """Returns a cached singleton instance of LayaBackend to avoid reloading 3GB weights on CPU."""
-    global _laya_backend_singleton
-    if _laya_backend_singleton is None:
-        if not LAYA_AVAILABLE or LayaBackend is None:
-            raise RuntimeError("LAYA backend is not available in the current environment.")
-        _laya_backend_singleton = LayaBackend()
-    return _laya_backend_singleton
+def get_laya_backend(
+    base_url: Optional[str] = None,
+    api_key: Optional[str] = None,
+    model: Optional[str] = None,
+) -> Any:
+    """Returns a cached singleton LAYA backend (remote HTTP laya-serve or local PyTorch weights)."""
+    global _laya_backend_singleton, _laya_backend_key
+    remote_url = get_remote_laya_url(override_url=base_url)
+    if remote_url:
+        if RemoteLayaBackend is None:
+            raise RuntimeError("Remote LAYA backend is not available.")
+        eff_key = (
+            (api_key or "").strip()
+            or (getattr(settings, "laya_api_key", "") or "").strip()
+            or (os.getenv("LAYA_API_KEY") or "").strip()
+        )
+        eff_model = (model or "").strip() or (os.getenv("LAYA_MODEL") or "english").strip()
+        import hashlib
+        key_hash = hashlib.sha256(eff_key.encode("utf-8")).hexdigest()[:8] if eff_key else "nokey"
+        cache_key = f"remote:{remote_url}:{eff_model}:{key_hash}"
+        if _laya_backend_singleton is None or _laya_backend_key != cache_key:
+            _laya_backend_singleton = RemoteLayaBackend(
+                base_url=remote_url,
+                api_key=eff_key or None,
+                model=eff_model,
+            )
+            _laya_backend_key = cache_key
+        return _laya_backend_singleton
+
+    if is_laya_local_installed() and LayaBackend is not None:
+        if _laya_backend_singleton is None or _laya_backend_key != "local":
+            _laya_backend_singleton = LayaBackend()
+            _laya_backend_key = "local"
+        return _laya_backend_singleton
+
+    raise RuntimeError(
+        "LAYA cannot run directly inside Vercel serverless functions (4.4 GB model + PyTorch exceed the 250 MB limit). "
+        "Set LAYA_BASE_URL in Vercel Environment Variables (or in Settings -> Remote LAYA Endpoint) to a hosted laya-serve server."
+    )
+
+
+def test_laya_connection(
+    base_url: Optional[str] = None,
+    api_key: Optional[str] = None,
+    model: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Tests connectivity and model readiness for the configured or overridden LAYA backend."""
+    mode = get_laya_mode(override_url=base_url)
+    if mode == "unavailable":
+        return {
+            "ok": False,
+            "mode": "unavailable",
+            "message": "No remote LAYA URL or local LAYA package is configured.",
+            "loaded": [],
+            "latency_ms": None,
+        }
+
+    if mode == "local":
+        return {
+            "ok": True,
+            "mode": "local",
+            "message": "Local PyTorch LAYA package is installed and available.",
+            "loaded": ["english"],
+            "latency_ms": 0.0,
+        }
+
+    try:
+        backend = get_laya_backend(base_url=base_url, api_key=api_key, model=model)
+    except Exception as exc:
+        return {
+            "ok": False,
+            "mode": mode,
+            "message": str(exc),
+            "loaded": [],
+            "latency_ms": None,
+        }
+
+    health = backend.check_health()
+    return {
+        "ok": bool(health.get("ok")),
+        "mode": mode,
+        "url_masked": mask_url_host(backend.base_url),
+        "status_code": health.get("status_code"),
+        "loaded": health.get("loaded", []),
+        "device": health.get("device"),
+        "latency_ms": health.get("latency_ms"),
+        "message": (
+            f"Connected to remote LAYA server ({health.get('latency_ms')}ms)."
+            if health.get("ok")
+            else f"Could not reach LAYA server: {health.get('error')}"
+        ),
+    }
 
 
 # In-memory settings and state
@@ -78,9 +289,12 @@ class PipelineSettings:
         self.temperature: float = 0.0
         self.judge: str = "llm"  # "llm" or "laya"
         self.laya_threshold: float = 0.25
+        self.laya_base_url: Optional[str] = None
+        self.laya_api_key: Optional[str] = None
 
 
 settings = PipelineSettings()
+LAYA_AVAILABLE = is_laya_available()
 saved_results: Dict[str, PipelineExecutionResult] = {}
 batch_jobs: Dict[str, Dict[str, Any]] = {}
 
@@ -111,6 +325,8 @@ def get_pipeline(
     model: Optional[str] = None,
     judge: Optional[str] = None,
     laya_threshold: Optional[float] = None,
+    laya_base_url: Optional[str] = None,
+    laya_api_key: Optional[str] = None,
 ) -> RequirementQualityPipeline:
     """Builds and returns an instantiated RequirementQualityPipeline."""
     llm = get_llm_client(provider=provider, model=model)
@@ -118,9 +334,11 @@ def get_pipeline(
     thresh = laya_threshold if laya_threshold is not None else settings.laya_threshold
 
     if j == "laya":
-        if not LAYA_AVAILABLE or build_laya_pipeline is None:
-            raise RuntimeError("LAYA backend is not available in the current environment.")
-        backend = get_laya_backend()
+        if not is_laya_available(override_url=laya_base_url) or build_laya_pipeline is None:
+            raise RuntimeError(
+                "LAYA is not available in this deployment. Set LAYA_BASE_URL to a running laya-serve server or enter your endpoint in Settings."
+            )
+        backend = get_laya_backend(base_url=laya_base_url, api_key=laya_api_key)
         return build_laya_pipeline(llm_client=llm, backend=backend, threshold=thresh)
 
     return RequirementQualityPipeline(default_llm=llm)

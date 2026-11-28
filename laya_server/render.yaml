@@ -1,0 +1,20 @@
+services:
+  - type: web
+    name: sqam-laya-server
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    plan: standard
+    envVars:
+      - key: LAYA_HOST
+        value: 0.0.0.0
+      - key: LAYA_MODELS
+        value: english
+      - key: LAYA_DEFAULT_MODEL
+        value: english
+      - key: LAYA_PRELOAD
+        value: "1"
+      - key: LAYA_THREADS
+        value: "2"
+      - key: LAYA_API_KEY
+        generateValue: true
